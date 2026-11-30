@@ -1,9 +1,10 @@
 package adapter;
 
+import entity.TransactionType;
+import usecase.MonthlyTransactions.Query;
 import usecase.export_csv.ExportCsvInputBoundary;
 
 import java.time.LocalDate;
-import java.time.YearMonth;
 
 public final class ExportCsvController {
     private final ExportCsvInputBoundary useCase;
@@ -13,6 +14,10 @@ public final class ExportCsvController {
     }
 
     public void exportMonth(LocalDate date, String destination) {
-        useCase.execute(date == null ? null : YearMonth.from(date), destination);
+        exportMonth(date, null, null, destination);
+    }
+
+    public void exportMonth(LocalDate date, TransactionType type, String category, String destination) {
+        useCase.execute(Query.forDate(date, type, category), destination);
     }
 }

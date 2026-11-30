@@ -1,7 +1,7 @@
 package usecase.export_csv;
 
-import java.time.YearMonth;
+import usecase.MonthlyTransactions.Query;
 
 public interface ExportCsvInputBoundary {
-    void execute(YearMonth month, String destination);
+    void execute(Query query, String destination);
 }

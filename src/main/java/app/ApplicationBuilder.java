@@ -13,6 +13,7 @@ import adapter.MonthlySummaryViewModel;
 import adapter.TransactionController;
 import adapter.TransactionPresenter;
 import adapter.TransactionViewModel;
+import entity.Category;
 import entity.TransactionType;
 import framework.BankOfCanadaExchangeRateGateway;
 import framework.BudgetPanel;
@@ -98,7 +99,8 @@ public class ApplicationBuilder {
                 new MonthlySummaryInteractor(ledger, presenter, BASE_CURRENCY));
         ExportCsvController export = new ExportCsvController(
                 new ExportCsvInteractor(ledger, new CsvTransactionWriter(), presenter));
-        return new MonthlySummaryPanel(controller, viewModel, export);
+        return new MonthlySummaryPanel(controller, viewModel, export,
+                () -> ledger.findAllCategories().stream().map(Category::getName).toList());
     }
 
     private CategoriesPanel buildCategoriesView() {

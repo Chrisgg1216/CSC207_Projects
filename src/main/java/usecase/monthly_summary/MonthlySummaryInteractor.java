@@ -6,7 +6,6 @@ import entity.TransactionType;
 import usecase.MonthlyTransactions;
 import usecase.port.TransactionDataAccess;
 
-import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -25,13 +24,13 @@ public final class MonthlySummaryInteractor implements MonthlySummaryInputBounda
     }
 
     @Override
-    public void execute(YearMonth month) {
-        if (month == null) {
+    public void execute(MonthlyTransactions.Query query) {
+        if (query == null || query.month() == null) {
             presenter.prepareFailView("Choose a month to view.");
             return;
         }
 
-        List<Transaction> monthlyTransactions = MonthlyTransactions.select(transactions, month);
+        List<Transaction> monthlyTransactions = MonthlyTransactions.select(transactions, query);
 
         Money income = Money.zero(baseCurrency);
         Money spending = Money.zero(baseCurrency);
@@ -53,6 +52,6 @@ public final class MonthlySummaryInteractor implements MonthlySummaryInputBounda
                 .map(entry -> new MonthlySummaryOutputData.CategoryTotal(entry.getKey(), entry.getValue()))
                 .toList();
         presenter.prepareSuccessView(new MonthlySummaryOutputData(
-                month, income, spending, categoryTotals, monthlyTransactions, pendingConversions));
+                query, income, spending, categoryTotals, monthlyTransactions, pendingConversions));
     }
 }

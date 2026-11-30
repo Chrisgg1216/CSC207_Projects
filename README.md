@@ -56,9 +56,9 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
   and including 100% of the limit) or `OVER` (above 100%). The selected month refreshes automatically
   after a transaction is saved; **Refresh status** also updates it manually. Income and pending
   conversions are excluded from spending totals.
-- **Summary:** choose any date in a month to see income, spending, net, category totals and the
-  underlying transactions. Pending conversions stay visible in the list and are flagged as excluded
-  from the totals.
+- **Summary:** choose a month, then optionally filter by Income or Spending and by category.
+  The totals and the transaction list use the same filters. Pending conversions remain in the list
+  and are flagged as excluded from the totals.
 - **Categories:** choose Income or Spending when creating a category. Transactions show the choices
   for their selected type, and Budget only offers spending categories. Renaming updates existing
   transactions and budgets, and unused categories can be deleted. Category names are unique without
@@ -67,8 +67,8 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
   `~/.csc207-budget/ledger.json`. Reopening the app restores them. If the file cannot be read, the app
   shows an error before opening the ledger. Existing ledgers keep their recorded transactions and
   budgets. The first save with typed categories upgrades the ledger format to version 2.
-- **CSV export:** in Summary, choose a month and click **Export CSV…**. The UTF-8 file contains that
-  month's transaction rows, original and CAD amounts, and the quote date. Rows waiting for conversion
+- **CSV export:** in Summary, click **Export CSV…** to save the transactions matching the month and
+  filters. The UTF-8 file includes original and CAD amounts, and the quote date. Rows waiting for conversion
   have a blank CAD amount and a `PENDING` status.
 
 Not implemented yet: editing or deleting transactions, changing the base currency (it is CAD),

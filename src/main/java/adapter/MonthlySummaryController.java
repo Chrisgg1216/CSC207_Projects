@@ -1,9 +1,10 @@
 package adapter;
 
+import entity.TransactionType;
+import usecase.MonthlyTransactions.Query;
 import usecase.monthly_summary.MonthlySummaryInputBoundary;
 
 import java.time.LocalDate;
-import java.time.YearMonth;
 
 public final class MonthlySummaryController {
     private final MonthlySummaryInputBoundary summary;
@@ -13,6 +14,10 @@ public final class MonthlySummaryController {
     }
 
     public void showMonth(LocalDate selectedDate) {
-        summary.execute(selectedDate == null ? null : YearMonth.from(selectedDate));
+        showMonth(selectedDate, null, null);
+    }
+
+    public void showMonth(LocalDate selectedDate, TransactionType type, String category) {
+        summary.execute(Query.forDate(selectedDate, type, category));
     }
 }

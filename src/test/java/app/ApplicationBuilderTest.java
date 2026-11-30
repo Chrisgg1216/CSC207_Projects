@@ -1,7 +1,11 @@
 package app;
 
 import entity.Category;
+import entity.ExchangeRate;
+import entity.Money;
+import entity.Transaction;
 import entity.TransactionType;
+import framework.JsonLedgerStore;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -16,8 +20,11 @@ import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
+import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -138,6 +145,68 @@ class ApplicationBuilderTest {
             assertFalse(comboContains(budgetCategory, "Salary"));
             assertFalse(comboContains(budgetCategory, "Research stipend"));
         });
+    }
+
+    @Test
+    void summaryDropdownsFilterTransactionsAndRecalculateTotals() throws Exception {
+        LocalDate today = LocalDate.now();
+        Path file = temp.resolve("ledger.json");
+        JsonLedgerStore ledger = new JsonLedgerStore(file);
+        saveCad(ledger, today, TransactionType.INCOME, "Salary", "100");
+        saveCad(ledger, today, TransactionType.SPENDING, "Food", "20");
+        saveCad(ledger, today, TransactionType.SPENDING, "Rent", "7");
+        saveCad(ledger, today.minusMonths(1), TransactionType.SPENDING, "Food", "40");
+
+        var screens = new JTabbedPane[1];
+        SwingUtilities.invokeAndWait(() -> {
+            screens[0] = new ApplicationBuilder(file).buildTabs();
+            screens[0].setSelectedIndex(2);
+            assertEquals("All types", categoryBox(screens[0].getSelectedComponent(),
+                    "Summary transaction type").getSelectedItem().toString());
+            assertEquals("All categories", categoryBox(screens[0].getSelectedComponent(),
+                    "Summary category").getSelectedItem().toString());
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            Component summary = screens[0].getSelectedComponent();
+            assertTrue(listContains(summary, "Salary"));
+            assertTrue(listContains(summary, "Rent"));
+            selectChoice(categoryBox(summary, "Summary transaction type"), "Income");
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            Component summary = screens[0].getSelectedComponent();
+            assertTrue(listContains(summary, "Salary"));
+            assertFalse(listContains(summary, "Food"));
+            selectChoice(categoryBox(summary, "Summary transaction type"), "Spending");
+            selectChoice(categoryBox(summary, "Summary category"), "Food");
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            Component summary = screens[0].getSelectedComponent();
+            assertTrue(listContains(summary, "Food  |  20.00 CAD"));
+            assertFalse(listContains(summary, "Salary"));
+            assertFalse(listContains(summary, "Rent"));
+            assertFalse(listContains(summary, "40.00 CAD"));
+            assertTrue(components(summary).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                    .anyMatch(label -> label.getText().contains("Spending: 20.00 CAD")));
+            selectChoice(categoryBox(summary, "Summary transaction type"), "Income");
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            Component summary = screens[0].getSelectedComponent();
+            assertTrue(listContains(summary, "No transactions to show"));
+            assertFalse(listContains(summary, "Salary"));
+        });
+    }
+
+    private static void saveCad(JsonLedgerStore ledger, LocalDate date, TransactionType type,
+                                String category, String amount) {
+        ledger.save(new Transaction(date + "-" + category, date, type, category,
+                new Money(new BigDecimal(amount), "CAD"),
+                Optional.of(new ExchangeRate("CAD", BigDecimal.ONE, date, "Test")), ""));
+    }
+
+    private static void selectChoice(JComboBox<?> box, String label) {
+        int index = java.util.stream.IntStream.range(0, box.getItemCount())
+                .filter(i -> label.equals(box.getItemAt(i).toString())).findFirst().orElseThrow();
+        box.setSelectedIndex(index);
     }
 
     private static boolean comboContains(JComboBox<?> box, String value) {

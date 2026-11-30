@@ -56,6 +56,29 @@ class ExportCsvFlowTest {
         assertFalse(Files.exists(missingDirectory));
     }
 
+    @Test
+    void exportedRowsMatchTheMonthTypeAndCategoryTogether() throws Exception {
+        var store = new InMemoryTransactionDataAccess();
+        LocalDate date = LocalDate.of(2026, 11, 10);
+        store.save(transaction("included", date, Optional.empty(), "Included Food spending"));
+        store.save(new Transaction("wrong-type", date, TransactionType.INCOME, "Food",
+                new Money(BigDecimal.TEN, "USD"), Optional.empty(), "Legacy Food income"));
+        store.save(new Transaction("wrong-category", date, TransactionType.SPENDING, "Rent",
+                new Money(BigDecimal.TEN, "USD"), Optional.empty(), "Excluded Rent spending"));
+        store.save(transaction("wrong-month", date.minusMonths(1), Optional.empty(), "October spending"));
+
+        var viewModel = new MonthlySummaryViewModel();
+        var controller = new ExportCsvController(new ExportCsvInteractor(
+                store, new CsvTransactionWriter(), new MonthlySummaryPresenter(viewModel)));
+        Path csv = temp.resolve("filtered.csv");
+        controller.exportMonth(date, TransactionType.SPENDING, "food", csv.toString());
+
+        var lines = Files.readAllLines(csv);
+        assertEquals(2, lines.size());
+        assertTrue(lines.get(1).contains("Included Food spending"));
+        assertTrue(lines.get(1).contains("PENDING"));
+    }
+
     private static Transaction transaction(String id, LocalDate date, Optional<ExchangeRate> quote, String note) {
         return new Transaction(id, date, TransactionType.SPENDING, "Food",
                 new Money(new BigDecimal("10"), "USD"), quote, note);

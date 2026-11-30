@@ -45,7 +45,7 @@ transactions and budgets in one atomic write. The file is replaced only after
 the new contents have been written successfully.
 
 The Summary and CSV use the same transaction selection and ordering for the
-chosen month. The CSV writer uses the same saved conversion as the summary and
+chosen month, transaction type and category. The CSV writer uses the same saved conversion as the summary and
 leaves CAD blank when a quote is pending.
 
 ## Use case flow: SetBudget

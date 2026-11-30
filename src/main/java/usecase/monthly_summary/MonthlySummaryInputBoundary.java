@@ -1,7 +1,7 @@
 package usecase.monthly_summary;
 
-import java.time.YearMonth;
+import usecase.MonthlyTransactions.Query;
 
 public interface MonthlySummaryInputBoundary {
-    void execute(YearMonth month);
+    void execute(Query query);
 }

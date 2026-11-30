@@ -1,5 +1,6 @@
 package adapter;
 
+import entity.Category;
 import usecase.manage_categories.CategoryManagementOutputBoundary;
 
 import java.util.List;
@@ -12,7 +13,7 @@ public final class CategoryPresenter implements CategoryManagementOutputBoundary
     }
 
     @Override
-    public void present(List<String> categories, String message, boolean error) {
+    public void present(List<Category> categories, String message, boolean error) {
         viewModel.setState(new CategoryViewModel.State(categories, message, error));
     }
 }

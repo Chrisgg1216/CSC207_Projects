@@ -1,5 +1,8 @@
 package app;
 
+import entity.Category;
+import entity.TransactionType;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -20,6 +23,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Exercises the actual Swing wiring without opening a window. */
@@ -81,7 +86,7 @@ class ApplicationBuilderTest {
             click(budget, "Set budget");
             tabs.setSelectedIndex(3);
             Component categories = tabs.getSelectedComponent();
-            first(categories, JList.class).setSelectedValue("Coffee", true);
+            first(categories, JList.class).setSelectedValue(new Category("Coffee"), true);
             first(categories, JTextField.class).setText("Cafés");
             click(categories, "Rename selected");
         });
@@ -100,6 +105,44 @@ class ApplicationBuilderTest {
             assertTrue(components(summary).filter(JLabel.class::isInstance).map(JLabel.class::cast)
                     .anyMatch(label -> label.getText().contains("Spending: 20.00 CAD")));
         });
+    }
+
+    @Test
+    void incomeAndSpendingHaveSeparateCategoryChoicesAcrossTabs() throws Exception {
+        Path file = temp.resolve("ledger.json");
+        SwingUtilities.invokeAndWait(() -> {
+            JTabbedPane tabs = new ApplicationBuilder(file).buildTabs();
+            tabs.setSelectedIndex(3);
+            Component categories = tabs.getSelectedComponent();
+            first(categories, JTextField.class).setText("Research stipend");
+            categoryBox(categories, "New category type").setSelectedItem(TransactionType.INCOME);
+            click(categories, "Add category");
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            JTabbedPane tabs = new ApplicationBuilder(file).buildTabs();
+            Component transactions = tabs.getSelectedComponent();
+            var type = categoryBox(transactions, "Income or spending");
+            var category = categoryBox(transactions, "Transaction category");
+            assertTrue(comboContains(category, "Food"));
+            assertFalse(comboContains(category, "Research stipend"));
+            category.setSelectedItem("Food");
+            type.setSelectedItem(TransactionType.INCOME);
+            assertNull(category.getSelectedItem());
+            assertFalse(comboContains(category, "Food"));
+            assertTrue(comboContains(category, "Salary"));
+            assertTrue(comboContains(category, "Research stipend"));
+
+            tabs.setSelectedIndex(1);
+            var budgetCategory = categoryBox(tabs.getSelectedComponent(), "Category");
+            assertTrue(comboContains(budgetCategory, "Food"));
+            assertFalse(comboContains(budgetCategory, "Salary"));
+            assertFalse(comboContains(budgetCategory, "Research stipend"));
+        });
+    }
+
+    private static boolean comboContains(JComboBox<?> box, String value) {
+        return java.util.stream.IntStream.range(0, box.getItemCount())
+                .mapToObj(box::getItemAt).anyMatch(value::equals);
     }
 
     private static boolean listContains(Component panel, String text) {

@@ -27,12 +27,15 @@ import java.awt.FlowLayout;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Function;
 
 /** Add transactions without blocking the Swing event thread during HTTP. */
 public class TransactionsPanel extends JPanel {
     private final TransactionController controller;
     private final TransactionViewModel viewModel;
-    private final JComboBox<String> category;
+    private final JComboBox<TransactionType> type = new JComboBox<>(TransactionType.values());
+    private final JComboBox<String> category = new JComboBox<>();
+    private final Function<TransactionType, List<String>> categoryNames;
     private final DefaultListModel<TransactionViewModel.Row> listModel = new DefaultListModel<>();
     private final JList<TransactionViewModel.Row> list = new JList<>(listModel);
     private final JTextArea message = new JTextArea(2, 40);
@@ -41,18 +44,18 @@ public class TransactionsPanel extends JPanel {
     private final JButton retry = new JButton("Retry conversion");
 
     public TransactionsPanel(TransactionController controller, TransactionViewModel viewModel,
-                             List<String> categoryNames) {
+                             Function<TransactionType, List<String>> categoryNames) {
         super(new BorderLayout(8, 8));
         this.controller = controller;
         this.viewModel = viewModel;
+        this.categoryNames = categoryNames;
         setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
 
         JSpinner date = DateSpinners.create("Transaction date");
-        JComboBox<TransactionType> type = new JComboBox<>(TransactionType.values());
         type.setSelectedItem(TransactionType.SPENDING);
         type.getAccessibleContext().setAccessibleName("Income or spending");
-        category = new JComboBox<>(categoryNames.toArray(new String[0]));
-        category.setSelectedIndex(-1);
+        type.addActionListener(event -> updateCategories());
+        updateCategories();
         category.getAccessibleContext().setAccessibleName("Transaction category");
         JTextField amount = new JTextField(8);
         amount.getAccessibleContext().setAccessibleName("Original amount");
@@ -131,13 +134,18 @@ public class TransactionsPanel extends JPanel {
         controller.refresh();
     }
 
-    public void refresh(List<String> categories) {
-        Object selected = category.getSelectedItem();
-        category.setModel(new DefaultComboBoxModel<>(categories.toArray(String[]::new)));
-        category.setSelectedItem(selected != null && categories.contains(selected) ? selected : null);
+    public void refresh() {
+        updateCategories();
         if (add.isEnabled()) {
             controller.refresh();
         }
+    }
+
+    private void updateCategories() {
+        List<String> categories = categoryNames.apply((TransactionType) type.getSelectedItem());
+        Object selected = category.getSelectedItem();
+        category.setModel(new DefaultComboBoxModel<>(categories.toArray(String[]::new)));
+        category.setSelectedItem(selected != null && categories.contains(selected) ? selected : null);
     }
 
     private static JLabel label(String text, Component target) {

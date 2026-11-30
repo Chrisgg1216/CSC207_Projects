@@ -59,11 +59,14 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
 - **Summary:** choose any date in a month to see income, spending, net, category totals and the
   underlying transactions. Pending conversions stay visible in the list and are flagged as excluded
   from the totals.
-- **Categories:** add names, rename selected categories and delete unused categories. Renaming
-  updates existing transactions and budgets together. Category names are unique without regard to case.
+- **Categories:** choose Income or Spending when creating a category. Transactions show the choices
+  for their selected type, and Budget only offers spending categories. Renaming updates existing
+  transactions and budgets, and unused categories can be deleted. Category names are unique without
+  regard to case.
 - **Local storage:** transactions, budgets and categories are saved to
   `~/.csc207-budget/ledger.json`. Reopening the app restores them. If the file cannot be read, the app
-  shows an error before opening the ledger.
+  shows an error before opening the ledger. Existing ledgers keep their recorded transactions and
+  budgets. The first save with typed categories upgrades the ledger format to version 2.
 - **CSV export:** in Summary, choose a month and click **Export CSV…**. The UTF-8 file contains that
   month's transaction rows, original and CAD amounts, and the quote date. Rows waiting for conversion
   have a blank CAD amount and a `PENDING` status.

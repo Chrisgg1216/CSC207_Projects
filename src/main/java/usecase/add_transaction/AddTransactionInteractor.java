@@ -121,8 +121,8 @@ public class AddTransactionInteractor implements AddTransactionInputBoundary {
             return "Choose income or spending.";
         }
         if (input.categoryName() == null || input.categoryName().isBlank()
-                || !categories.exists(input.categoryName().trim())) {
-            return "Choose an existing category.";
+                || !categories.exists(input.categoryName().trim(), input.type())) {
+            return "Choose a category for this transaction type.";
         }
         if (input.amount() == null || input.amount().signum() <= 0
                 || input.amount().stripTrailingZeros().scale() > 2) {

@@ -13,6 +13,7 @@ import adapter.MonthlySummaryViewModel;
 import adapter.TransactionController;
 import adapter.TransactionPresenter;
 import adapter.TransactionViewModel;
+import entity.TransactionType;
 import framework.BankOfCanadaExchangeRateGateway;
 import framework.BudgetPanel;
 import framework.CategoriesPanel;
@@ -62,9 +63,9 @@ public class ApplicationBuilder {
             if (tabs.getSelectedComponent() == summary) {
                 summary.refresh();
             } else if (tabs.getSelectedComponent() == transactions) {
-                transactions.refresh(ledger.findAllNames());
+                transactions.refresh();
             } else if (tabs.getSelectedComponent() == budget) {
-                budget.refresh(ledger.findAllNames());
+                budget.refresh(ledger.findAllNames(TransactionType.SPENDING));
             }
         });
         return tabs;
@@ -77,7 +78,7 @@ public class ApplicationBuilder {
                 new SetBudgetInteractor(ledger, ledger, presenter),
                 new CheckBudgetInteractor(ledger, new TransactionSpendingDataAccess(ledger), presenter),
                 BASE_CURRENCY);
-        BudgetPanel panel = new BudgetPanel(controller, viewModel, ledger.findAllNames());
+        BudgetPanel panel = new BudgetPanel(controller, viewModel, ledger.findAllNames(TransactionType.SPENDING));
         spendingEvents.addListener(panel::onSpendingChanged);
         return panel;
     }
@@ -87,7 +88,7 @@ public class ApplicationBuilder {
         TransactionPresenter presenter = new TransactionPresenter(viewModel);
         TransactionController controller = new TransactionController(new AddTransactionInteractor(
                 ledger, ledger, new BankOfCanadaExchangeRateGateway(), presenter, Clock.systemDefaultZone(), spendingEvents));
-        return new TransactionsPanel(controller, viewModel, ledger.findAllNames());
+        return new TransactionsPanel(controller, viewModel, ledger::findAllNames);
     }
 
     private MonthlySummaryPanel buildSummaryView() {

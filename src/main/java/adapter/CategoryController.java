@@ -1,5 +1,6 @@
 package adapter;
 
+import entity.TransactionType;
 import usecase.manage_categories.CategoryManagementInputBoundary;
 
 public final class CategoryController {
@@ -13,8 +14,8 @@ public final class CategoryController {
         useCase.list();
     }
 
-    public void add(String name) {
-        useCase.add(name);
+    public void add(String name, TransactionType type) {
+        useCase.add(name, type);
     }
 
     public void rename(String currentName, String newName) {

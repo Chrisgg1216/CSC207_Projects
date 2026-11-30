@@ -31,6 +31,10 @@ public record Transaction(String id, LocalDate date, TransactionType type,
         }
     }
 
+    public Transaction withExchangeRate(ExchangeRate quote) {
+        return new Transaction(id, date, type, categoryName, originalMoney, Optional.of(quote), note);
+    }
+
     public Optional<Money> convertedMoney() {
         return exchangeRate.map(rate -> new Money(
                 originalMoney.getAmount().multiply(rate.cadPerUnit()), "CAD"));

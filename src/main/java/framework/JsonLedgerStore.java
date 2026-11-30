@@ -2,6 +2,7 @@ package framework;
 
 import entity.Budget;
 import entity.Category;
+import entity.ExchangeRate;
 import entity.Transaction;
 import usecase.port.BudgetDataAccess;
 import usecase.port.CategoryManagementDataAccess;
@@ -59,6 +60,20 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
         updated.removeIf(existing -> existing.id().equals(transaction.id()));
         updated.add(withCategory(transaction, name));
         commit(new LedgerJson.Ledger(ledger.categories(), updated, ledger.budgets()));
+    }
+
+    @Override
+    public synchronized boolean saveQuoteIfPending(String transactionId, ExchangeRate quote) {
+        List<Transaction> updated = new ArrayList<>(ledger.transactions());
+        for (int i = 0; i < updated.size(); i++) {
+            Transaction existing = updated.get(i);
+            if (existing.id().equals(transactionId) && existing.exchangeRate().isEmpty()) {
+                updated.set(i, existing.withExchangeRate(quote));
+                commit(new LedgerJson.Ledger(ledger.categories(), updated, ledger.budgets()));
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

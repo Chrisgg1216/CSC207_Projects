@@ -13,7 +13,10 @@ public class TransactionPresenter implements AddTransactionOutputBoundary {
 
     @Override
     public void prepareSuccessView(AddTransactionOutputData output) {
-        viewModel.update(output.transactions().stream().map(this::format).toList(), output.message(), false);
+        var rows = output.transactions().stream()
+                .map(item -> new TransactionViewModel.Row(item.id(), format(item), item.exchangeRate().isEmpty()))
+                .toList();
+        viewModel.update(rows, output.message(), false);
     }
 
     private String format(Transaction t) {
@@ -27,6 +30,6 @@ public class TransactionPresenter implements AddTransactionOutputBoundary {
 
     @Override
     public void prepareFailView(String message) {
-        viewModel.update(viewModel.getLines(), message, true);
+        viewModel.showError(message);
     }
 }

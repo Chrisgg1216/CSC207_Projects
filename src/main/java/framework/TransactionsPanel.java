@@ -18,6 +18,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
@@ -25,17 +26,19 @@ import java.awt.Component;
 import java.awt.FlowLayout;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 
 /** Add transactions without blocking the Swing event thread during HTTP. */
 public class TransactionsPanel extends JPanel {
     private final TransactionController controller;
     private final TransactionViewModel viewModel;
     private final JComboBox<String> category;
-    private final DefaultListModel<String> listModel = new DefaultListModel<>();
-    private final JList<String> list = new JList<>(listModel);
+    private final DefaultListModel<TransactionViewModel.Row> listModel = new DefaultListModel<>();
+    private final JList<TransactionViewModel.Row> list = new JList<>(listModel);
     private final JTextArea message = new JTextArea(2, 40);
     private final JButton add = new JButton("Add transaction");
     private final JButton refresh = new JButton("Refresh list");
+    private final JButton retry = new JButton("Retry conversion");
 
     public TransactionsPanel(TransactionController controller, TransactionViewModel viewModel,
                              List<String> categoryNames) {
@@ -74,6 +77,7 @@ public class TransactionsPanel extends JPanel {
         row2.add(note);
         row2.add(add);
         row2.add(refresh);
+        row2.add(retry);
 
         JPanel form = new JPanel();
         form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
@@ -91,33 +95,25 @@ public class TransactionsPanel extends JPanel {
             String selectedAmount = amount.getText();
             String selectedCurrency = (String) currency.getSelectedItem();
             String selectedNote = note.getText();
-            setBusy(true);
-            message.setText("Saving transaction; checking historical exchange rate if needed…");
-            new SwingWorker<Void, Void>() {
-                @Override
-                protected Void doInBackground() {
-                    controller.add(selectedDate, selectedType, selectedCategory, selectedAmount,
-                            selectedCurrency, selectedNote);
-                    return null;
-                }
-
-                @Override
-                protected void done() {
-                    setBusy(false);
-                    try {
-                        get();
-                    } catch (Exception ex) {
-                        viewModel.update(viewModel.getLines(),
-                                "Could not complete the operation. Refresh the list before retrying.", true);
-                    }
-                    render();
-                    if (!viewModel.isError()) {
+            runInBackground("Saving transaction; checking historical exchange rate if needed…",
+                    () -> controller.add(selectedDate, selectedType, selectedCategory, selectedAmount,
+                            selectedCurrency, selectedNote),
+                    () -> {
                         amount.setText("");
                         note.setText("");
-                    }
-                }
-            }.execute();
+                    });
         });
+        retry.setEnabled(false);
+        retry.setToolTipText("Select a pending transaction to retry its historical currency conversion.");
+        retry.addActionListener(event -> {
+            TransactionViewModel.Row selected = list.getSelectedValue();
+            if (selected != null && selected.pending()) {
+                runInBackground("Checking the historical rate for this transaction…",
+                        () -> controller.retryConversion(selected.id()), () -> { });
+            }
+        });
+        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        list.addListSelectionListener(event -> updateRetryButton());
 
         list.getAccessibleContext().setAccessibleName(
                 "Transactions with original amount, reference CAD amount and conversion status");
@@ -150,19 +146,62 @@ public class TransactionsPanel extends JPanel {
         return label;
     }
 
+    private void runInBackground(String workingMessage, Runnable operation, Runnable onSuccess) {
+        setBusy(true);
+        message.setText(workingMessage);
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() {
+                operation.run();
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    if (!viewModel.isError()) {
+                        onSuccess.run();
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    viewModel.showError("Operation interrupted. Refresh the list before trying again.");
+                } catch (ExecutionException ex) {
+                    viewModel.showError("Could not complete the operation. Refresh the list before trying again.");
+                } finally {
+                    setBusy(false);
+                    render();
+                }
+            }
+        }.execute();
+    }
+
     private void setBusy(boolean busy) {
         add.setEnabled(!busy);
         refresh.setEnabled(!busy);
+        updateRetryButton();
+    }
+
+    private void updateRetryButton() {
+        TransactionViewModel.Row selected = list.getSelectedValue();
+        retry.setEnabled(add.isEnabled() && selected != null && selected.pending());
     }
 
     private void render() {
+        TransactionViewModel.Row selected = list.getSelectedValue();
+        TransactionViewModel.State state = viewModel.getState();
         listModel.clear();
-        for (String line : viewModel.getLines()) {
-            listModel.addElement(line);
+        for (TransactionViewModel.Row row : state.rows()) {
+            listModel.addElement(row);
+            if (selected != null && row.id().equals(selected.id())) {
+                list.setSelectedIndex(listModel.size() - 1);
+            }
         }
         if (listModel.isEmpty()) {
-            listModel.addElement("No transactions yet. Add your first income or spending record.");
+            listModel.addElement(new TransactionViewModel.Row("",
+                    "No transactions yet. Add your first income or spending record.", false));
         }
-        message.setText((viewModel.isError() ? "Error: " : "") + viewModel.getMessage());
+        updateRetryButton();
+        message.setText((state.error() ? "Error: " : "") + state.message());
     }
 }

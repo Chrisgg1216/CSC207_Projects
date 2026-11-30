@@ -39,8 +39,8 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
    `[WARNING] Rent: 2650.00 of 3000.00 CAD used (88.3%), 350.00 left. Close to the limit.` appears.
 3. Go back to **Transactions** and add another 100 CAD in Rent. The Budget tab updates by itself
    (**Refresh status** also works).
-4. **Summary:** choose a date in the month to see income, spending, net, category totals and the
-   transactions. **Export CSV…** saves the month to a file.
+4. **Summary:** choose a date in the same month, then select **Spending** and **Rent**. Check that
+   the totals and list show Rent spending only. **Export CSV…** exports the matching transactions.
 5. Close and reopen the app: your data is still there.
 
 ## Features
@@ -76,7 +76,7 @@ importing CSV.
 
 ## User stories
 
-- **Transactions (Siyuan Kevin Li):** As an international student who spends in several currencies,
+- **Transactions (Kevin Li):** As an international student who spends in several currencies,
   I want each purchase saved with its original amount and a dated CAD reference amount so that I
   understand what I really spent and keep the original record.
 - **Budget (Chris Guo):** As a student on a tight budget, I want to set a monthly budget for each
@@ -94,7 +94,7 @@ importing CSV.
 
 | Use case | Package | Owner |
 | --- | --- | --- |
-| AddTransaction (with exchange-rate lookup) | `usecase.add_transaction` | Siyuan Kevin Li |
+| AddTransaction (with exchange-rate lookup) | `usecase.add_transaction` | Kevin Li |
 | SetBudget | `usecase.set_budget` | Chris Guo |
 | CheckBudgetStatus (alerts) | `usecase.check_budget` | Chris Guo |
 | GetMonthlySummary | `usecase.monthly_summary` | Su Pu |
@@ -152,7 +152,7 @@ sequenceDiagram
 ```mermaid
 classDiagram
     class Money { BigDecimal amount; String currency; add(); subtract(); compareTo(); isPositive() }
-    class Category { String name }
+    class Category { String name; TransactionType type }
     class ExchangeRate { String currency; BigDecimal cadPerUnit; LocalDate observedDate; String source }
     class Transaction { String id; LocalDate date; TransactionType type; String categoryName; Money originalMoney; Optional~ExchangeRate~ exchangeRate; String note; convertedMoney() }
     class Budget { Category category; YearMonth month; Money limit }
@@ -161,11 +161,13 @@ classDiagram
     Transaction --> Money
     Transaction --> ExchangeRate
     Transaction --> TransactionType
+    Category --> TransactionType
     Budget --> Category
     Budget --> Money
 ```
 
-Amounts and rates use `BigDecimal` (never `double`) and are rounded to two decimal places.
+Amounts and rates use `BigDecimal`. The app keeps the quote's precision and rounds the
+converted CAD amount to two decimal places.
 A converted CAD amount is a **reference estimate** and may differ from what a bank charged.
 
 ## Design patterns
@@ -207,12 +209,13 @@ the app from saving at the same time. See [JsonLedgerStore](src/main/java/framew
 
 ## Testing
 
-`mvn test` runs 92 JUnit 5 tests:
+`mvn test` runs the JUnit 5 suite. The latest run passed all 98 tests.
 
 - use case tests with fakes (AddTransaction, SetBudget, CheckBudget, MonthlySummary, notifications),
 - entity tests (`Money`, `Transaction`),
-- presenter and wiring tests,
-- framework tests (exchange-rate gateway with a fake fetcher, JSON ledger, CSV export, event bus),
+- presenter and Swing wiring tests, including category and summary filters,
+- integration tests for retrying pending conversions, upgrading a legacy ledger and exporting filtered CSV,
+- framework tests for the exchange-rate gateway, JSON ledger, CSV writer and event bus,
 - `ArchitectureRulesTest`, which enforces the dependency rule.
 
 No test needs the internet.
@@ -230,11 +233,12 @@ No test needs the internet.
 | Member | Main work |
 | --- | --- |
 | Chris Guo (`Chrisgg1216`) | Project skeleton and architecture, Budget (SetBudget, CheckBudgetStatus, alerts), Swing migration, automatic budget refresh |
-| Siyuan Kevin Li (`Siyuan-Kevin-Li`) | Transactions, Bank of Canada exchange-rate gateway, pending-conversion handling |
+| Kevin Li (`Siyuan-Kevin-Li`) | Transactions, Bank of Canada exchange-rate gateway, conversion retry and quote source, typed categories and Summary filters |
 | Su Pu (`pusu3450`) | Monthly summary, JSON ledger storage, category management, CSV export |
 
 Work was done on feature branches and merged through pull requests: #1 skeleton and Budget,
 #2 Transactions and exchange rates, #3 Summary, #4 Swing migration, #5 Budget auto-refresh,
 #6 ledger storage, categories and CSV export.
 
-Per-person notes: [Person A](PERSON_A_README.md), [Person B](PERSON_B_README.md).
+Per-person notes: [Kevin’s Transactions implementation and demo](PERSON_A_README.md) and
+[Chris’s original Budget integration notes](PERSON_B_README.md).

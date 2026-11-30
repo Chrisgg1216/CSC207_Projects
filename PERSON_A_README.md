@@ -1,4 +1,4 @@
-# Person A — Transactions / Milestone 2
+# Person A — Transactions (Kevin Li)
 
 ## User story and use case
 
@@ -7,7 +7,7 @@ with a dated CAD reference amount so I can see each transaction and track my
 monthly category budgets.
 
 Use case: AddTransaction. Input: transaction date, income/spending type, existing
-category, positive amount (at most 2 decimal places), CAD/USD/CNY, optional note.
+category for the selected type, positive amount (at most 2 decimal places), CAD/USD/CNY, optional note.
 Preconditions: the app is running; a category is available. Main flow: validate,
 obtain a quote if needed, save one transaction, present the updated list. CAD
 uses identity conversion. Unsupported currency/invalid input is rejected without
@@ -68,12 +68,13 @@ out-of-range quotes, caching, empty/malformed responses and network failures.
 ## TA demo
 
 1. Run `app.Launcher`; select Food, SPENDING, CAD, amount 30, today's date; Add.
-2. Show the list contains 30 CAD; add CAD 100 as INCOME and show the separate type.
+2. Switch to INCOME, select Salary and add CAD 100 in the same month.
 3. Open Budget; set Food limit 100 for the same month. Spending should be 30,
    remaining 70; income must not inflate spending.
-4. Return to Transactions; add USD 50. Show original amount, CAD estimate and
-   quote observation date. For the verified 2026-11-19 rate this is CAD 71.59.
-5. In Budget, Refresh status: Food spending should be CAD 101.59 and OVER.
+4. Return to Transactions and add a 50 USD SPENDING transaction in Food for the
+   same month. Show the original amount, CAD estimate, quote date and source.
+5. Return to Budget. The Food total should be 30 CAD plus the displayed CAD
+   estimate. If that takes the total above 100 CAD, the status shows OVER.
 6. Submit invalid amount text: show validation and no extra transaction.
 7. For a reproducible failed-API case, show `apiFailureSavesPendingInsteadOfFakeZero`
    in AddTransactionInteractorTest. This is fake-response evidence, separate from

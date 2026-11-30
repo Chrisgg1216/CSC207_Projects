@@ -20,9 +20,11 @@ public class TransactionPresenter implements AddTransactionOutputBoundary {
     }
 
     private String format(Transaction t) {
-        String conversion = t.convertedMoney().map(m -> m + " (reference; rate "
-                + t.exchangeRate().orElseThrow().cadPerUnit().toPlainString() + ", "
-                + t.exchangeRate().orElseThrow().observedDate() + ")")
+        String conversion = t.exchangeRate().map(quote -> {
+            String source = quote.currency().equals("CAD") ? "" : "; " + quote.source();
+            return t.convertedMoney().orElseThrow() + " (reference; rate "
+                    + quote.cadPerUnit().toPlainString() + ", " + quote.observedDate() + source + ")";
+        })
                 .orElse("[PENDING CONVERSION]");
         return t.date() + " | " + t.type() + " | " + t.categoryName() + " | "
                 + t.originalMoney() + " → " + conversion + (t.note().isEmpty() ? "" : " | " + t.note());

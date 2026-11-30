@@ -13,7 +13,10 @@ obtain a quote if needed, save one transaction, present the updated list. CAD
 uses identity conversion. Unsupported currency/invalid input is rejected without
 saving. Missing or failed foreign quotes save a pending transaction; pending
 amounts are not included in budget spending. Postcondition: a successful record
-is available through the shared transaction repository for this session.
+is saved in the shared JSON ledger. To retry a pending conversion, select the
+original transaction and click **Retry conversion**. A successful retry attaches
+a quote to the same record and notifies Budget. If a quote is still unavailable,
+the pending record stays in the ledger and the view explains why the retry failed.
 
 ## Implementation / interfaces
 
@@ -23,15 +26,15 @@ TransactionViewModel → TransactionsPanel`.
 
 - `entity`: Transaction, TransactionType, ExchangeRate; reuses existing Money.
 - `usecase/add_transaction`: boundaries, input/output data and Interactor.
-- `usecase/port/TransactionDataAccess`: save + findAll, shared with Person C.
-- `framework/InMemoryTransactionDataAccess`: temporary implementation.
+- `usecase/port/TransactionDataAccess`: save, list and attach a quote to a pending transaction.
+- `framework/JsonLedgerStore`: persists transactions and historical quotes.
 - `framework/TransactionSpendingDataAccess`: implements the existing Budget
   port, filtering month, category, spending type and completed conversion.
 - `framework/BankOfCanadaExchangeRateGateway`: bounded HTTP timeouts, JSON
   parsing, in-session successful-quote cache, latest valid observation within
   the 14 calendar days ending on the requested date (never a future quote).
-- `app/ApplicationBuilder`: one repository instance used by Transactions and
-  Budget. Summary remains Person C's placeholder.
+- `app/ApplicationBuilder`: one ledger instance used by Transactions, Budget,
+  Summary and Categories.
 
 The UI captures inputs on the Swing event thread, performs saving/HTTP on a background
 Task, disables duplicate submission while working and updates controls on the
@@ -78,15 +81,9 @@ out-of-range quotes, caching, empty/malformed responses and network failures.
 
 ## Limits and handoff
 
-This milestone does not implement transaction edit/delete, conversion retry,
-JSON persistence, Summary or dynamic base-currency settings. Data resets when
-the program exits. No financial records or real account data are included.
-
-Person C should implement TransactionDataAccess and persist explicit JSON DTOs
-(amount/rate decimal strings, ISO dates, optional quote), reconstructing the
-domain objects on load. Avoid direct reflective Gson serialization of Optional
-or Java date objects. Preserve original currency, rate date and pending state.
-Only ApplicationBuilder needs to swap in the durable repository.
+Transactions support adding and retrying a pending conversion. Editing and
+deleting transactions and changing the CAD base currency remain future work.
+Transactions, budgets and categories are saved by the shared JSON ledger.
 
 GitHub evidence:
 - Transactions PR: https://github.com/Chrisgg1216/CSC207_Projects/pull/2

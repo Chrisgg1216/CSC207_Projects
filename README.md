@@ -34,7 +34,7 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
 ### Quick demo
 
 1. **Transactions:** add a spending of 2650 CAD in Rent, then 50 USD in Transport. The list shows the
-   original amount, the CAD reference amount, the rate and the quote date.
+   original amount, the CAD reference amount, the rate, the quote date and the source.
 2. **Budget:** pick Rent, set a limit of 3000, click **Set budget**. A line such as
    `[WARNING] Rent: 2650.00 of 3000.00 CAD used (88.3%), 350.00 left. Close to the limit.` appears.
 3. Go back to **Transactions** and add another 100 CAD in Rent. The Budget tab updates by itself
@@ -46,7 +46,9 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
 ## Features
 
 - **Transactions:** add positive CAD, USD or CNY income or spending; each row shows the original
-  amount, the CAD reference estimate, the quote date, the note and the pending-conversion status.
+  amount, the CAD reference estimate, the quote date and source for foreign currency, the note
+  and the pending-conversion status. Select a pending transaction and click **Retry conversion**
+  to look up its original date again. A successful retry updates that record and the spending totals.
 - **Exchange rates:** Bank of Canada Valet historical quotes, using the quote on or before the
   transaction date. If no quote can be found, the transaction is saved as **PENDING CONVERSION** and
   is excluded from totals instead of being counted as zero.
@@ -66,8 +68,8 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
   month's transaction rows, original and CAD amounts, and the quote date. Rows waiting for conversion
   have a blank CAD amount and a `PENDING` status.
 
-Not implemented yet: editing or deleting transactions, retrying a pending conversion, changing the
-base currency (it is CAD), importing CSV.
+Not implemented yet: editing or deleting transactions, changing the base currency (it is CAD),
+importing CSV.
 
 ## User stories
 
@@ -215,7 +217,7 @@ No test needs the internet.
 ## Known limitations
 
 - Base currency is CAD only; supported transaction currencies are CAD, USD and CNY.
-- Transactions cannot be edited or deleted, and a pending conversion cannot be retried yet.
+- Transactions cannot be edited or deleted.
 - There is no CSV import.
 - Single-user, single-machine storage; no sync.
 - Exchange rates are daily reference rates, not the rate a card issuer actually applied.

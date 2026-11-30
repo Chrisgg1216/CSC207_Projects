@@ -67,6 +67,7 @@ class RetryConversionFlowTest {
         assertEquals(List.of(original.withExchangeRate(quote)), reopened.findAll());
         assertEquals(original.id(), viewModel.getState().rows().get(0).id());
         assertFalse(viewModel.getState().rows().get(0).pending());
+        assertTrue(viewModel.getState().rows().get(0).text().contains(quote.observedDate() + "; Bank of Canada"));
         assertEquals(new Money(new BigDecimal("71.59"), "CAD"),
                 new TransactionSpendingDataAccess(reopened).totalSpent("Food", month, "CAD"));
 

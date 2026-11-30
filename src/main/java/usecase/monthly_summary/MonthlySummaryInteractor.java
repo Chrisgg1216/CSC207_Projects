@@ -26,7 +26,7 @@ public final class MonthlySummaryInteractor implements MonthlySummaryInputBounda
     @Override
     public void execute(MonthlyTransactions.Query query) {
         if (query == null || query.month() == null) {
-            presenter.prepareFailView("Choose a month to view.");
+            presenter.prepareFailView("Enter a valid date (YYYY-MM-DD) to choose a month.");
             return;
         }
 

@@ -209,7 +209,7 @@ the app from saving at the same time. See [JsonLedgerStore](src/main/java/framew
 
 ## Testing
 
-`mvn test` runs the JUnit 5 suite. The latest run passed all 98 tests.
+`mvn test` runs the JUnit 5 suite. The latest run passed all 100 tests.
 
 - use case tests with fakes (AddTransaction, SetBudget, CheckBudget, MonthlySummary, notifications),
 - entity tests (`Money`, `Transaction`),

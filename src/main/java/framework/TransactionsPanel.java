@@ -38,6 +38,8 @@ public class TransactionsPanel extends JPanel {
     private final Function<TransactionType, List<String>> categoryNames;
     private final DefaultListModel<TransactionViewModel.Row> listModel = new DefaultListModel<>();
     private final JList<TransactionViewModel.Row> list = new JList<>(listModel);
+    private final JTextField amount = new JTextField(8);
+    private final JTextField note = new JTextField(20);
     private final JTextArea message = new JTextArea(2, 40);
     private final JButton add = new JButton("Add transaction");
     private final JButton refresh = new JButton("Refresh list");
@@ -57,12 +59,10 @@ public class TransactionsPanel extends JPanel {
         type.addActionListener(event -> updateCategories());
         updateCategories();
         category.getAccessibleContext().setAccessibleName("Transaction category");
-        JTextField amount = new JTextField(8);
         amount.getAccessibleContext().setAccessibleName("Original amount");
         JComboBox<String> currency = new JComboBox<>(new String[] {"CAD", "USD", "CNY"});
         currency.setSelectedItem("CAD");
         currency.getAccessibleContext().setAccessibleName("Original currency");
-        JTextField note = new JTextField(20);
         note.getAccessibleContext().setAccessibleName("Transaction note, optional");
 
         JPanel row1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
@@ -92,7 +92,11 @@ public class TransactionsPanel extends JPanel {
 
         refresh.addActionListener(event -> controller.refresh());
         add.addActionListener(event -> {
-            LocalDate selectedDate = DateSpinners.toLocalDate(date);
+            LocalDate selectedDate = DateSpinners.readDate(date).orElse(null);
+            if (selectedDate == null) {
+                viewModel.showError("Enter a valid date (YYYY-MM-DD).");
+                return;
+            }
             TransactionType selectedType = (TransactionType) type.getSelectedItem();
             String selectedCategory = (String) category.getSelectedItem();
             String selectedAmount = amount.getText();
@@ -185,6 +189,8 @@ public class TransactionsPanel extends JPanel {
     }
 
     private void setBusy(boolean busy) {
+        amount.setEditable(!busy);
+        note.setEditable(!busy);
         add.setEnabled(!busy);
         refresh.setEnabled(!busy);
         updateRetryButton();

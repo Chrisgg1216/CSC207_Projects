@@ -48,7 +48,7 @@ public class BudgetPresenter implements SetBudgetOutputBoundary, CheckBudgetOutp
                 message.append(" ");
             }
             message.append(output.getPendingConversionCount())
-                    .append(" transaction(s) are waiting for currency conversion and are not included.");
+                    .append(" spending transaction(s) are waiting for currency conversion and are not included.");
         }
         viewModel.setMessage(message.toString(), false);
     }

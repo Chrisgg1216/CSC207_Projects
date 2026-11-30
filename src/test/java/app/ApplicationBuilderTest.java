@@ -1,27 +1,34 @@
 package app;
 
+import adapter.TransactionController;
+import adapter.TransactionPresenter;
+import adapter.TransactionViewModel;
 import entity.Category;
 import entity.ExchangeRate;
 import entity.Money;
 import entity.Transaction;
 import entity.TransactionType;
 import framework.JsonLedgerStore;
-
+import framework.TransactionsPanel;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import usecase.add_transaction.AddTransactionInteractor;
 
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JSpinner;
 import javax.swing.JTabbedPane;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Optional;
@@ -194,6 +201,99 @@ class ApplicationBuilderTest {
             assertTrue(listContains(summary, "No transactions to show"));
             assertFalse(listContains(summary, "Salary"));
         });
+    }
+
+    @Test
+    void addingUsesTheTypedDateAndLocksDraftFieldsUntilTheRateReturns() throws Exception {
+        Path file = temp.resolve("ledger.json");
+        JsonLedgerStore ledger = new JsonLedgerStore(file);
+        LocalDate typedDate = LocalDate.now().minusDays(1);
+        var rateRequested = new CountDownLatch(1);
+        var finishRequest = new CountDownLatch(1);
+        var finished = new CountDownLatch(1);
+        var panels = new TransactionsPanel[1];
+
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                var viewModel = new TransactionViewModel();
+                var controller = new TransactionController(new AddTransactionInteractor(ledger, ledger, (currency, date) -> {
+                    rateRequested.countDown();
+                    try {
+                        assertTrue(finishRequest.await(5, TimeUnit.SECONDS));
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(ex);
+                    }
+                    return Optional.of(new ExchangeRate(currency, new BigDecimal("1.4"), date, "Test quote"));
+                }, new TransactionPresenter(viewModel), Clock.systemDefaultZone()));
+                panels[0] = new TransactionsPanel(controller, viewModel, ledger::findAllNames);
+                var panel = panels[0];
+                dateText(panel, "Transaction date").setText(typedDate.toString());
+                categoryBox(panel, "Transaction category").setSelectedItem("Food");
+                categoryBox(panel, "Original currency").setSelectedItem("USD");
+                field(panel, "Original amount").setText("50");
+                field(panel, "Transaction note, optional").setText("Lunch");
+                JButton add = button(panel, "Add transaction");
+                add.addPropertyChangeListener("enabled", event -> {
+                    if (Boolean.TRUE.equals(event.getNewValue())) {
+                        finished.countDown();
+                    }
+                });
+                add.doClick();
+            });
+            assertTrue(rateRequested.await(5, TimeUnit.SECONDS), "Rate request did not start");
+            SwingUtilities.invokeAndWait(() -> {
+                assertFalse(field(panels[0], "Original amount").isEditable());
+                assertFalse(field(panels[0], "Transaction note, optional").isEditable());
+            });
+        } finally {
+            finishRequest.countDown();
+        }
+
+        assertTrue(finished.await(5, TimeUnit.SECONDS), "Save did not finish");
+        SwingUtilities.invokeAndWait(() -> {
+            assertTrue(field(panels[0], "Original amount").isEditable());
+            assertTrue(field(panels[0], "Transaction note, optional").isEditable());
+        });
+        var entries = new JsonLedgerStore(file).findAll();
+        assertEquals(1, entries.size());
+        assertEquals(typedDate, entries.get(0).date());
+        assertEquals(typedDate, entries.get(0).exchangeRate().orElseThrow().observedDate());
+        assertEquals("Lunch", entries.get(0).note());
+    }
+
+    @Test
+    void invalidDatesRejectAddAndSummaryExport() throws Exception {
+        Path file = temp.resolve("ledger.json");
+        var screens = new JTabbedPane[1];
+        SwingUtilities.invokeAndWait(() -> {
+            JTabbedPane tabs = new ApplicationBuilder(file).buildTabs();
+            screens[0] = tabs;
+            var transactions = tabs.getSelectedComponent();
+            dateText(transactions, "Transaction date").setText("2026-02-30");
+            categoryBox(transactions, "Transaction category").setSelectedItem("Food");
+            field(transactions, "Original amount").setText("50");
+            click(transactions, "Add transaction");
+            assertTrue(button(transactions, "Add transaction").isEnabled(), "Invalid date must stop before saving");
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            var tabs = screens[0];
+            assertTrue(byAccessibleName(tabs.getSelectedComponent(), JTextArea.class, "Message")
+                    .getText().contains("Enter a valid date"));
+            tabs.setSelectedIndex(2);
+            var summary = tabs.getSelectedComponent();
+            dateText(summary, "Any date in the month to show").setText("2026-02-30");
+            click(summary, "Export CSV…");
+        });
+        SwingUtilities.invokeAndWait(() -> assertTrue(
+                byAccessibleName(screens[0].getSelectedComponent(), JTextArea.class, "Message")
+                        .getText().contains("Enter a valid date")));
+        assertTrue(new JsonLedgerStore(file).findAll().isEmpty());
+    }
+
+    private static JTextField dateText(Component panel, String label) {
+        JSpinner spinner = byAccessibleName(panel, JSpinner.class, label);
+        return ((JSpinner.DateEditor) spinner.getEditor()).getTextField();
     }
 
     private static void saveCad(JsonLedgerStore ledger, LocalDate date, TransactionType type,

@@ -130,7 +130,11 @@ public final class MonthlySummaryPanel extends JPanel {
     }
 
     private void chooseExportDestination(ExportCsvController exportController) {
-        LocalDate selectedDate = DateSpinners.toLocalDate(date);
+        LocalDate selectedDate = DateSpinners.readDate(date).orElse(null);
+        if (selectedDate == null) {
+            showSelection();
+            return;
+        }
         JFileChooser chooser = new JFileChooser();
         chooser.setDialogTitle("Export matching transactions");
         chooser.setSelectedFile(new java.io.File("transactions-" + YearMonth.from(selectedDate) + ".csv"));
@@ -164,7 +168,7 @@ public final class MonthlySummaryPanel extends JPanel {
 
     private void showSelection() {
         exportResult.setText(" ");
-        controller.showMonth(DateSpinners.toLocalDate(date), selectedType(), selectedCategory());
+        controller.showMonth(DateSpinners.readDate(date).orElse(null), selectedType(), selectedCategory());
     }
 
     private TransactionType selectedType() {

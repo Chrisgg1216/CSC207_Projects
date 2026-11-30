@@ -41,6 +41,7 @@ class TransactionSpendingDataAccessTest {
         add("5", date.minusMonths(1), TransactionType.SPENDING, "Food", "CAD", "300", "1");
         add("6", date, TransactionType.SPENDING, "Food", "USD", "50", null);
         add("7", date.minusMonths(1), TransactionType.SPENDING, "Food", "USD", "50", null);
+        add("8", date, TransactionType.INCOME, "Salary", "USD", "100", null);
         assertEquals(new Money(new BigDecimal("58"), "CAD"), spending.totalSpent(" FOOD ", month, "CAD"));
         assertEquals(1, spending.countPendingConversion(month));
         assertEquals(Money.zero("CAD"), spending.totalSpent("Other", month, "CAD"));

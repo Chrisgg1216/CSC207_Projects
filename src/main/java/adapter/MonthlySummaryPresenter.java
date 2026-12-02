@@ -31,10 +31,10 @@ public final class MonthlySummaryPresenter implements MonthlySummaryOutputBounda
         if (summary.pendingConversions() > 0) {
             message = "Totals are partial. Pending conversions excluded: " + summary.pendingConversions() + ".";
         } else if (transactions.isEmpty()) {
-            message = summary.query().isFiltered()
-                    ? "No transactions match these filters." : "No transactions for this month.";
+            message = summary.query().isFiltered() ? "No transactions match these filters."
+                    : summary.query().wholeYear() ? "No transactions for this year." : "No transactions for this month.";
         }
-        String heading = summary.query().month().format(MONTH_FORMAT);
+        String heading = summary.query().wholeYear() ? summary.query().periodKey() : summary.query().month().format(MONTH_FORMAT);
         if (summary.query().isFiltered()) {
             heading += " (filtered results)";
         }

@@ -24,7 +24,10 @@ public class MainApp {
             JOptionPane.showMessageDialog(null, ex.getMessage(), "Could not open ledger", JOptionPane.ERROR_MESSAGE);
             return;
         }
-        frame.setSize(960, 520);
+        java.awt.Rectangle screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+                .getMaximumWindowBounds();
+        frame.setMinimumSize(new java.awt.Dimension(Math.min(830, screen.width), Math.min(580, screen.height)));
+        frame.setSize(Math.min(1120, screen.width), Math.min(700, screen.height));
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
     }

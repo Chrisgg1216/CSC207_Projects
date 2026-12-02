@@ -36,15 +36,35 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
     public JsonLedgerStore(Path file) {
         this.file = file.toAbsolutePath().normalize();
         try {
-            loadedJson = readFile();
-            ledger = loadedJson == null
-                    ? LedgerJson.emptyLedger()
-                    : LedgerJson.decode(loadedJson);
-            validateReferences();
+            loadSnapshot();
         } catch (IOException | RuntimeException ex) {
             throw new LedgerAccessException("Cannot open the ledger at " + this.file
                     + ". Check the file and permissions before restarting.", ex);
         }
+    }
+
+    /** Loads the latest complete save, retaining the current snapshot if the new file is unreadable. */
+    public synchronized void reload() {
+        try {
+            loadSnapshot();
+        } catch (IOException | RuntimeException ex) {
+            throw new LedgerAccessException("Could not refresh the ledger at " + file
+                    + ". Check the file and permissions, then refresh again.", ex);
+        }
+    }
+
+    private void loadSnapshot() throws IOException {
+        String json = readFile();
+        if (ledger != null && Objects.equals(json, loadedJson)) {
+            return;
+        }
+        if (json == null && loadedJson != null) {
+            throw new NoSuchFileException(file.toString());
+        }
+        LedgerJson.Ledger snapshot = json == null ? LedgerJson.emptyLedger() : LedgerJson.decode(json);
+        validateReferences(snapshot);
+        ledger = snapshot;
+        loadedJson = json;
     }
 
     @Override
@@ -156,7 +176,7 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
             try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                  FileLock ignored = channel.lock()) {
                 if (!Objects.equals(loadedJson, readFile())) {
-                    throw new LedgerAccessException("The ledger changed in another session. Restart before saving.");
+                    throw new LedgerAccessException("The ledger changed in another session. Refresh before saving.");
                 }
                 String json = LedgerJson.encode(updated);
                 AtomicTextFile.write(file, json);
@@ -176,21 +196,21 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
         }
     }
 
-    private void validateReferences() {
+    private static void validateReferences(LedgerJson.Ledger snapshot) {
         var names = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
-        for (Category category : ledger.categories()) {
+        for (Category category : snapshot.categories()) {
             if (!names.add(category.getName())) {
                 throw new IllegalArgumentException("Duplicate category in ledger.");
             }
         }
         var ids = new HashSet<String>();
-        for (Transaction transaction : ledger.transactions()) {
+        for (Transaction transaction : snapshot.transactions()) {
             if (!ids.add(transaction.id()) || !names.contains(transaction.categoryName())) {
                 throw new IllegalArgumentException("Invalid transaction references in ledger.");
             }
         }
         var budgetNamesByMonth = new HashMap<YearMonth, TreeSet<String>>();
-        for (Budget budget : ledger.budgets()) {
+        for (Budget budget : snapshot.budgets()) {
             String name = budget.getCategory().getName();
             if (!names.contains(name) || !budgetNamesByMonth.computeIfAbsent(budget.getMonth(),
                     month -> new TreeSet<>(String.CASE_INSENSITIVE_ORDER)).add(name)) {

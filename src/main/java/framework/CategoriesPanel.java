@@ -21,30 +21,27 @@ import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 
 public final class CategoriesPanel extends JPanel {
+    private final CategoryController controller;
     private final DefaultListModel<Category> model = new DefaultListModel<>();
     private final JList<Category> categories = new JList<>(model);
     private final JTextField name = new JTextField(18);
     private final JLabel message = new JLabel(" ");
 
     public CategoriesPanel(CategoryController controller, CategoryViewModel viewModel) {
-        super(new BorderLayout(8, 8));
-        setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        super(new BorderLayout(0, 14));
+        this.controller = controller;
+        LedgerStyle.page(this);
         categories.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         categories.getAccessibleContext().setAccessibleName("Categories");
-        var renderer = new DefaultListCellRenderer();
+        var renderer = new LedgerStyle.RowRenderer();
         categories.setCellRenderer((list, category, index, selected, focused) ->
                 renderer.getListCellRendererComponent(list,
                         category.getName() + (category.getType() == TransactionType.INCOME ? " (Income)" : " (Spending)"),
                         index, selected, focused));
-        JLabel nameLabel = new JLabel("Category name:");
-        nameLabel.setLabelFor(name);
 
         JComboBox<TransactionType> type = new JComboBox<>(TransactionType.values());
         type.setSelectedItem(TransactionType.SPENDING);
         type.getAccessibleContext().setAccessibleName("New category type");
-        JLabel typeLabel = new JLabel("New category type:");
-        typeLabel.setLabelFor(type);
-
         JButton add = new JButton("Add category");
         JButton rename = new JButton("Rename selected");
         JButton delete = new JButton("Delete selected");
@@ -71,18 +68,23 @@ public final class CategoriesPanel extends JPanel {
             delete.setEnabled(selected);
         });
 
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        actions.add(nameLabel);
-        actions.add(name);
-        actions.add(typeLabel);
-        actions.add(type);
-        actions.add(add);
-        actions.add(rename);
-        actions.add(delete);
-        add(actions, BorderLayout.NORTH);
-        add(new JScrollPane(categories), BorderLayout.CENTER);
+        LedgerStyle.button(add, true);
+        LedgerStyle.button(rename, false);
+        LedgerStyle.button(delete, false);
+        delete.setForeground(LedgerStyle.ERROR);
+        JPanel form = new JPanel(new BorderLayout(0, 12));
+        form.setOpaque(false);
+        form.add(LedgerStyle.fields(LedgerStyle.field("Category name", name),
+                LedgerStyle.field("New category type", type)), BorderLayout.NORTH);
+        form.add(LedgerStyle.row(add, rename, delete), BorderLayout.CENTER);
+        add(LedgerStyle.stack(LedgerStyle.title("Categories"), LedgerStyle.card(form)), BorderLayout.NORTH);
+        add(LedgerStyle.listCard("Saved categories", categories), BorderLayout.CENTER);
         add(message, BorderLayout.SOUTH);
         viewModel.addStateListener(event -> render(viewModel.getState()));
+        controller.refresh();
+    }
+
+    public void refresh() {
         controller.refresh();
     }
 
@@ -92,6 +94,7 @@ public final class CategoriesPanel extends JPanel {
         state.categories().forEach(model::addElement);
         categories.setSelectedValue(selected, true);
         String text = state.message();
+        message.setForeground(state.error() ? LedgerStyle.ERROR : LedgerStyle.MUTED);
         message.setText(text.isEmpty() ? " " : (state.error() ? "Error: " : "") + text);
         if (!state.error() && !text.isEmpty()) {
             name.setText("");

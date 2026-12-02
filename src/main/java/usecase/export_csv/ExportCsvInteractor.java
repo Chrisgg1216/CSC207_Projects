@@ -6,7 +6,6 @@ import usecase.port.LedgerAccessException;
 import usecase.port.TransactionCsvWriter;
 import usecase.port.TransactionDataAccess;
 
-import java.time.YearMonth;
 import java.util.List;
 
 public final class ExportCsvInteractor implements ExportCsvInputBoundary {
@@ -22,15 +21,16 @@ public final class ExportCsvInteractor implements ExportCsvInputBoundary {
     }
 
     @Override
-    public void execute(YearMonth month, String destination) {
-        if (month == null || destination == null || destination.isBlank()) {
+    public void execute(MonthlyTransactions.Query query, String destination) {
+        if (query == null || query.month() == null || destination == null || destination.isBlank()) {
             presenter.showExportResult("Choose a month and a destination for the CSV.");
             return;
         }
         try {
-            List<Transaction> rows = MonthlyTransactions.select(transactions, month);
+            List<Transaction> rows = MonthlyTransactions.select(transactions, query);
             writer.write(destination, rows);
-            presenter.showExportResult("Exported " + rows.size() + " transaction(s) for " + month + ".");
+            String scope = query.isFiltered() ? "matching " : "";
+            presenter.showExportResult("Exported " + rows.size() + " " + scope + "transaction(s) for " + query.periodKey() + ".");
         } catch (LedgerAccessException ex) {
             presenter.showExportResult(ex.getMessage());
         }

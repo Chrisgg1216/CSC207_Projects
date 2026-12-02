@@ -64,7 +64,7 @@ class BudgetPresenterTest {
         BudgetViewModel vm = new BudgetViewModel();
         new BudgetPresenter(vm).prepareSuccessView(output(2, line("100", "10", "10.0", BudgetStatus.OK)));
 
-        assertTrue(vm.getMessage().contains("2 transaction(s) are waiting for currency conversion"));
+        assertTrue(vm.getMessage().contains("2 spending transaction(s) are waiting for currency conversion"));
         assertFalse(vm.isError());
     }
 

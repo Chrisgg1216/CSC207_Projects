@@ -1,19 +1,32 @@
 package entity;
 
-/** A spending category such as "Food" or "Rent". */
+/** A named category for new income or spending entries. Names are unique across types. */
 public final class Category {
 
     private final String name;
+    private final TransactionType type;
 
     public Category(String name) {
+        this(name, TransactionType.SPENDING);
+    }
+
+    public Category(String name, TransactionType type) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Category name is required.");
         }
         this.name = name.trim();
+        if (type == null) {
+            throw new IllegalArgumentException("Category type is required.");
+        }
+        this.type = type;
     }
 
     public String getName() {
         return name;
+    }
+
+    public TransactionType getType() {
+        return type;
     }
 
     @Override

@@ -1,11 +1,13 @@
 package adapter;
 
+import entity.Category;
+
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
 import java.util.List;
 
 public final class CategoryViewModel {
-    public record State(List<String> categories, String message, boolean error) {
+    public record State(List<Category> categories, String message, boolean error) {
         public State {
             categories = List.copyOf(categories);
         }

@@ -2,26 +2,22 @@ package framework;
 
 import adapter.BudgetController;
 import adapter.BudgetViewModel;
+import usecase.port.LedgerAccessException;
 
-import javax.swing.BorderFactory;
-import javax.swing.BoxLayout;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
-import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
 import java.awt.Component;
-import java.awt.FlowLayout;
 import java.time.YearMonth;
-import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * The Budget tab: set a monthly limit per category and see spent / remaining /
@@ -34,62 +30,59 @@ public class BudgetPanel extends JPanel {
 
     private final JComboBox<String> categoryBox;
     private final JTextField limitField = new JTextField(8);
-    private final JTextField monthField = new JTextField(YearMonth.now().toString(), 7);
+    private final MonthPicker monthPicker = new MonthPicker("Budget month");
     private final DefaultListModel<String> statusModel = new DefaultListModel<>();
     private final JList<String> statusList = new JList<>(statusModel);
     private final JTextArea messageArea = new JTextArea(2, 40);
+    private Runnable reloadAction = this::refresh;
 
     public BudgetPanel(BudgetController controller, BudgetViewModel viewModel, List<String> categoryNames) {
-        super(new BorderLayout(8, 8));
+        super(new BorderLayout(0, 14));
         this.controller = controller;
         this.viewModel = viewModel;
-        setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        LedgerStyle.page(this);
 
         categoryBox = new JComboBox<>(categoryNames.toArray(new String[0]));
         categoryBox.setSelectedIndex(-1);
         categoryBox.getAccessibleContext().setAccessibleName("Category");
 
-        monthField.getAccessibleContext().setAccessibleName("Month in the form year-month, for example 2026-11");
+        monthPicker.addChangeListener(this::refresh);
         limitField.getAccessibleContext().setAccessibleName("Monthly limit in " + controller.getBaseCurrency());
-
-        JLabel monthLabel = new JLabel("Month (yyyy-MM):");
-        monthLabel.setLabelFor(monthField);
-        JLabel categoryLabel = new JLabel("Category:");
-        categoryLabel.setLabelFor(categoryBox);
-        JLabel limitLabel = new JLabel("Monthly limit (" + controller.getBaseCurrency() + "):");
-        limitLabel.setLabelFor(limitField);
 
         JButton setButton = new JButton("Set budget");
         setButton.addActionListener(e -> onSetBudget());
         JButton refreshButton = new JButton("Refresh status");
-        refreshButton.addActionListener(e -> onRefresh());
+        refreshButton.addActionListener(e -> refreshManually());
 
-        // Two rows, so no button is clipped when the window is narrow.
-        JPanel fields = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        fields.add(monthLabel);
-        fields.add(monthField);
-        fields.add(categoryLabel);
-        fields.add(categoryBox);
-        fields.add(limitLabel);
-        fields.add(limitField);
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        buttons.add(setButton);
-        buttons.add(refreshButton);
-
-        JPanel form = new JPanel();
-        form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
-        fields.setAlignmentX(Component.LEFT_ALIGNMENT);
-        buttons.setAlignmentX(Component.LEFT_ALIGNMENT);
-        form.add(fields);
-        form.add(buttons);
-
-        JPanel top = new JPanel(new BorderLayout());
-        top.add(new JLabel("Monthly budgets"), BorderLayout.NORTH);
-        top.add(form, BorderLayout.CENTER);
+        LedgerStyle.button(setButton, true);
+        LedgerStyle.button(refreshButton, false);
+        JPanel inputs = new JPanel(new BorderLayout(12, 0));
+        inputs.setOpaque(false);
+        inputs.add(LedgerStyle.field("Month", monthPicker), BorderLayout.LINE_START);
+        inputs.add(LedgerStyle.fields(LedgerStyle.field("Category", categoryBox),
+                LedgerStyle.field("Monthly limit (" + controller.getBaseCurrency() + ")", limitField)),
+                BorderLayout.CENTER);
+        JPanel form = new JPanel(new BorderLayout(0, 12));
+        form.setOpaque(false);
+        form.add(inputs, BorderLayout.NORTH);
+        form.add(LedgerStyle.row(setButton, refreshButton), BorderLayout.CENTER);
+        JPanel top = LedgerStyle.stack(LedgerStyle.title("Monthly budgets"), LedgerStyle.card(form));
 
         statusList.getAccessibleContext().setAccessibleName("Budget status for each category");
-        JScrollPane scroll = new JScrollPane(statusList);
-
+        statusList.setCellRenderer(new LedgerStyle.RowRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean selected, boolean focused) {
+                super.getListCellRendererComponent(list, value, index, selected, focused);
+                String text = getText();
+                if (text.startsWith("✖ [OVER]")) {
+                    setForeground(LedgerStyle.ERROR);
+                } else if (text.startsWith("⚠ [WARNING]")) {
+                    setForeground(new java.awt.Color(126, 77, 16));
+                }
+                return this;
+            }
+        });
         messageArea.setEditable(false);
         messageArea.setLineWrap(true);
         messageArea.setWrapStyleWord(true);
@@ -97,7 +90,7 @@ public class BudgetPanel extends JPanel {
         messageArea.getAccessibleContext().setAccessibleName("Message");
 
         add(top, BorderLayout.NORTH);
-        add(scroll, BorderLayout.CENTER);
+        add(LedgerStyle.listCard("Budget status by category", statusList), BorderLayout.CENTER);
         add(messageArea, BorderLayout.SOUTH);
 
         viewModel.addPropertyChangeListener(evt -> SwingUtilities.invokeLater(this::render));
@@ -111,30 +104,33 @@ public class BudgetPanel extends JPanel {
         refresh();
     }
 
+    /** Re-read the ledger and update this panel when the user requests a refresh. */
+    public void setReloadAction(Runnable reloadAction) {
+        this.reloadAction = Objects.requireNonNull(reloadAction);
+    }
+
     private void onSetBudget() {
-        YearMonth month = readMonth();
-        if (month == null) {
-            return;
-        }
+        YearMonth month = monthPicker.getMonth();
         controller.setBudget((String) categoryBox.getSelectedItem(), month, limitField.getText());
         if (!viewModel.isError()) {
             controller.checkBudget(month);
         }
     }
 
-    private void onRefresh() {
-        YearMonth month = readMonth();
-        if (month != null) {
-            controller.checkBudget(month);
+    private void refreshManually() {
+        try {
+            reloadAction.run();
+            if (!viewModel.isError()) {
+                viewModel.setMessage(LedgerStyle.refreshed(viewModel.getMessage()), false);
+            }
+        } catch (LedgerAccessException ex) {
+            viewModel.setMessage(ex.getMessage(), true);
         }
     }
 
-    /** Re-checks the month shown in the box. Used when this tab is opened. */
+    /** Re-checks the selected month when it changes or the tab opens. */
     public void refresh() {
-        YearMonth month = shownMonth();
-        if (month != null) {
-            controller.checkBudget(month);
-        }
+        controller.checkBudget(monthPicker.getMonth());
     }
 
     /**
@@ -143,28 +139,10 @@ public class BudgetPanel extends JPanel {
      */
     public void onSpendingChanged(YearMonth month) {
         SwingUtilities.invokeLater(() -> {
-            if (month.equals(shownMonth())) {
+            if (month.equals(monthPicker.getMonth())) {
                 controller.checkBudget(month);
             }
         });
-    }
-
-    /** The month typed in the box, or null if it can't be read (no error message shown). */
-    private YearMonth shownMonth() {
-        try {
-            return YearMonth.parse(monthField.getText().trim());
-        } catch (DateTimeParseException ex) {
-            return null;
-        }
-    }
-
-    private YearMonth readMonth() {
-        try {
-            return YearMonth.parse(monthField.getText().trim());
-        } catch (DateTimeParseException ex) {
-            viewModel.setMessage("Month must look like 2026-11.", true);
-            return null;
-        }
     }
 
     private void render() {
@@ -172,6 +150,7 @@ public class BudgetPanel extends JPanel {
         for (String line : viewModel.getLines()) {
             statusModel.addElement(line);
         }
+        messageArea.setForeground(viewModel.isError() ? LedgerStyle.ERROR : LedgerStyle.MUTED);
         String prefix = viewModel.isError() ? "Error: " : "";
         messageArea.setText(viewModel.getMessage().isEmpty() ? "" : prefix + viewModel.getMessage());
     }

@@ -24,6 +24,10 @@ public class TransactionController {
         addTransaction.execute(new AddTransactionInputData(date, type, category, parsed, currency, note));
     }
 
+    public void retryConversion(String transactionId) {
+        addTransaction.retryConversion(transactionId);
+    }
+
     public void refresh() {
         addTransaction.refresh();
     }

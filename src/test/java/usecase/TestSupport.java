@@ -1,5 +1,6 @@
 package usecase;
 
+import entity.Category;
 import entity.Money;
 import usecase.check_budget.CheckBudgetOutputBoundary;
 import usecase.check_budget.CheckBudgetOutputData;
@@ -31,13 +32,8 @@ final class TestSupport {
         }
 
         @Override
-        public boolean exists(String categoryName) {
-            return names.stream().anyMatch(n -> n.equalsIgnoreCase(categoryName));
-        }
-
-        @Override
-        public List<String> findAllNames() {
-            return names;
+        public List<Category> findAllCategories() {
+            return names.stream().map(Category::new).toList();
         }
     }
 

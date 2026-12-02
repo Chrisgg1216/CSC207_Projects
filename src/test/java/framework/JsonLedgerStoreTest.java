@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -33,7 +34,7 @@ class JsonLedgerStoreTest {
     void reopeningRestoresTransactionsBudgetsCategoriesAndExactQuotes() {
         Path file = temp.resolve("ledger.json");
         JsonLedgerStore store = new JsonLedgerStore(file);
-        store.addCategory("出行");
+        store.addCategory("出行", TransactionType.SPENDING);
         ExchangeRate rate = new ExchangeRate("USD", new BigDecimal("1.3819"), DATE.minusDays(1), "Test quote");
         Transaction converted = transaction("one", "出行", Optional.of(rate));
         Transaction pending = transaction("two", "Food", Optional.empty());
@@ -61,7 +62,7 @@ class JsonLedgerStoreTest {
         store.save(new Budget(new Category("FOOD"), MONTH, money("30", "CAD")));
         store.save(new Budget(new Category("Rent"), MONTH.plusMonths(1), money("50", "CAD")));
 
-        assertThrows(IllegalArgumentException.class, () -> store.addCategory(" Food "));
+        assertThrows(IllegalArgumentException.class, () -> store.addCategory(" Food ", TransactionType.SPENDING));
         assertThrows(IllegalArgumentException.class, () -> store.renameCategory("Food", "rEnT"));
         store.renameCategory("food", "Dining");
         assertThrows(IllegalArgumentException.class, () -> store.deleteCategory("Dining"));
@@ -81,16 +82,112 @@ class JsonLedgerStoreTest {
         Path file = temp.resolve("ledger.json");
         JsonLedgerStore first = new JsonLedgerStore(file);
         JsonLedgerStore stale = new JsonLedgerStore(file);
-        first.addCategory("Books");
+        first.addCategory("Books", TransactionType.SPENDING);
 
-        assertThrows(LedgerAccessException.class, () -> stale.addCategory("Travel"));
+        assertThrows(LedgerAccessException.class, () -> stale.addCategory("Travel", TransactionType.SPENDING));
         assertFalse(stale.exists("Travel"));
         assertTrue(new JsonLedgerStore(file).exists("Books"));
 
         Files.writeString(file, "{broken");
         assertThrows(LedgerAccessException.class, () -> new JsonLedgerStore(file));
-        assertThrows(LedgerAccessException.class, () -> first.addCategory("Travel"));
+        assertThrows(LedgerAccessException.class, () -> first.addCategory("Travel", TransactionType.SPENDING));
         assertEquals("{broken", Files.readString(file));
+    }
+
+    @Test
+    void reloadSeesAnotherWindowsChangesAndAllowsNewSaves() {
+        Path file = temp.resolve("ledger.json");
+        var viewer = new JsonLedgerStore(file);
+        viewer.reload();
+        assertFalse(Files.exists(file));
+        var writer = new JsonLedgerStore(file);
+        writer.addCategory("Books", TransactionType.SPENDING);
+        Transaction purchase = transaction("book", "Books", Optional.empty());
+        writer.save(purchase);
+        writer.save(new Budget(new Category("Books"), MONTH, money("25", "CAD")));
+
+        viewer.reload();
+        assertEquals(List.of(purchase), viewer.findAll());
+        assertTrue(viewer.exists("Books"));
+        assertEquals(money("25", "CAD"), viewer.find("Books", MONTH).orElseThrow().getLimit());
+        viewer.renameCategory("Books", "Reading");
+        writer.reload();
+        assertEquals("Reading", writer.findAll().get(0).categoryName());
+        assertTrue(writer.find("Reading", MONTH).isPresent());
+    }
+
+    @Test
+    void invalidOrMissingReplacementPreservesTheLastValidSnapshotAndBlocksStaleSaves() throws Exception {
+        Path file = temp.resolve("ledger.json");
+        var store = new JsonLedgerStore(file);
+        Transaction purchase = transaction("one", "Food", Optional.empty());
+        store.save(purchase);
+        String saved = Files.readString(file);
+        String invalid = saved.replace("\"category\": \"Food\"", "\"category\": \"Unknown\"");
+        Files.writeString(file, invalid);
+        assertThrows(LedgerAccessException.class, store::reload);
+        assertEquals(List.of(purchase), store.findAll());
+        assertThrows(LedgerAccessException.class, () -> store.addCategory("Travel", TransactionType.SPENDING));
+        assertEquals(invalid, Files.readString(file));
+
+        Files.delete(file);
+        assertThrows(LedgerAccessException.class, store::reload);
+        assertEquals(List.of(purchase), store.findAll());
+        assertThrows(LedgerAccessException.class, () -> store.addCategory("Travel", TransactionType.SPENDING));
+        assertFalse(Files.exists(file));
+        Files.writeString(file, saved);
+        store.reload();
+        store.addCategory("Travel", TransactionType.SPENDING);
+        assertTrue(new JsonLedgerStore(file).exists("Travel"));
+    }
+
+    @Test
+    void legacyLedgerKeepsHistoricalCategoriesAndEnforcesTypesForNewEntries() throws Exception {
+        Path file = temp.resolve("legacy.json");
+        String legacy = """
+                {
+                  "version": 1,
+                  "categories": ["Food", "Grant"],
+                  "transactions": [
+                    {
+                      "id": "legacy-food-income", "date": "2026-11-10", "type": "INCOME",
+                      "category": "Food", "original": {"amount":"15.00","currency":"CAD"}
+                    },
+                    {
+                      "id": "legacy-grant", "date": "2026-11-10", "type": "INCOME",
+                      "category": "Grant", "original": {"amount":"150.00","currency":"CAD"}
+                    }
+                  ],
+                  "budgets": [
+                    {"category":"Food","month":"2026-11","limit":{"amount":"75.00","currency":"CAD"}}
+                  ]
+                }
+                """;
+        Files.writeString(file, legacy);
+        JsonLedgerStore store = new JsonLedgerStore(file);
+        assertEquals(legacy, Files.readString(file));
+        assertTrue(store.exists("Food", TransactionType.SPENDING));
+        assertFalse(store.exists("Food", TransactionType.INCOME));
+        assertTrue(store.exists("Grant", TransactionType.INCOME));
+        assertTrue(store.exists("Salary", TransactionType.INCOME));
+        var oldRows = store.findAll();
+        assertEquals("Food", oldRows.get(0).categoryName());
+        assertEquals(TransactionType.INCOME, oldRows.get(0).type());
+        assertTrue(store.find("Food", MONTH).isPresent());
+
+        assertThrows(LedgerAccessException.class, () -> store.save(new Transaction(
+                "new-food-income", DATE, TransactionType.INCOME, "Food", money("40", "CAD"),
+                Optional.empty(), "")));
+        assertThrows(LedgerAccessException.class, () ->
+                store.save(new Budget(new Category("Grant"), MONTH, money("30", "CAD"))));
+        store.addCategory("Pay", TransactionType.INCOME);
+        store.renameCategory("Pay", "Wages");
+
+        var reopened = new JsonLedgerStore(file);
+        assertEquals(oldRows, reopened.findAll());
+        assertTrue(reopened.find("Food", MONTH).isPresent());
+        assertTrue(reopened.exists("Wages", TransactionType.INCOME));
+        assertFalse(reopened.exists("Wages", TransactionType.SPENDING));
     }
 
     private static Transaction transaction(String id, String category, Optional<ExchangeRate> rate) {

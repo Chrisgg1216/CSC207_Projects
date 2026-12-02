@@ -55,14 +55,10 @@ public class AddTransactionInteractor implements AddTransactionInputBoundary {
         }
         String currency = input.currency().trim().toUpperCase(Locale.ROOT);
         Optional<ExchangeRate> quote;
-        if (currency.equals("CAD")) {
-            quote = Optional.of(new ExchangeRate("CAD", BigDecimal.ONE, input.date(), "Identity"));
-        } else {
-            try {
-                quote = rates.findRate(currency, input.date());
-            } catch (ExchangeRateUnavailableException ex) {
-                quote = Optional.empty();
-            }
+        try {
+            quote = findQuote(currency, input.date());
+        } catch (ExchangeRateUnavailableException ex) {
+            quote = Optional.empty();
         }
         Transaction transaction = new Transaction(UUID.randomUUID().toString(), input.date(), input.type(),
                 input.categoryName(), new Money(input.amount(), currency), quote, input.note());
@@ -78,6 +74,45 @@ public class AddTransactionInteractor implements AddTransactionInputBoundary {
         notifier.spendingChanged(YearMonth.from(input.date()));
     }
 
+    @Override
+    public void retryConversion(String transactionId) {
+        Optional<Transaction> pending = transactions.findAll().stream()
+                .filter(item -> item.id().equals(transactionId) && item.exchangeRate().isEmpty())
+                .findFirst();
+        if (pending.isEmpty()) {
+            presenter.prepareFailView("Choose a transaction with a pending conversion.");
+            return;
+        }
+        Transaction transaction = pending.orElseThrow();
+        try {
+            Optional<ExchangeRate> quote = findQuote(transaction.originalMoney().getCurrency(), transaction.date());
+            if (quote.isEmpty()) {
+                presenter.prepareFailView("No historical quote is available for this date. Conversion is still pending.");
+                return;
+            }
+            if (!transactions.saveQuoteIfPending(transaction.id(), quote.orElseThrow())) {
+                presenter.prepareFailView("This transaction is no longer pending. Refresh the list.");
+                return;
+            }
+        } catch (ExchangeRateUnavailableException ex) {
+            presenter.prepareFailView("Could not reach the exchange-rate service. Conversion is still pending.");
+            return;
+        } catch (LedgerAccessException ex) {
+            presenter.prepareFailView(ex.getMessage());
+            return;
+        }
+        presenter.prepareSuccessView(new AddTransactionOutputData(
+                transactions.findAll(), "Conversion updated. CAD amounts are reference estimates."));
+        notifier.spendingChanged(YearMonth.from(transaction.date()));
+    }
+
+    private Optional<ExchangeRate> findQuote(String currency, LocalDate date) {
+        if (currency.equals("CAD")) {
+            return Optional.of(new ExchangeRate("CAD", BigDecimal.ONE, date, "Identity"));
+        }
+        return rates.findRate(currency, date);
+    }
+
     private String validate(AddTransactionInputData input) {
         if (input == null || input.date() == null || input.date().isAfter(LocalDate.now(clock))) {
             return "Choose a valid transaction date, not in the future.";
@@ -86,8 +121,8 @@ public class AddTransactionInteractor implements AddTransactionInputBoundary {
             return "Choose income or spending.";
         }
         if (input.categoryName() == null || input.categoryName().isBlank()
-                || !categories.exists(input.categoryName().trim())) {
-            return "Choose an existing category.";
+                || !categories.exists(input.categoryName().trim(), input.type())) {
+            return "Choose a category for this transaction type.";
         }
         if (input.amount() == null || input.amount().signum() <= 0
                 || input.amount().stripTrailingZeros().scale() > 2) {

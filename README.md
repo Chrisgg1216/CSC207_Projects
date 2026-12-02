@@ -34,19 +34,21 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
 ### Quick demo
 
 1. **Transactions:** add a spending of 2650 CAD in Rent, then 50 USD in Transport. The list shows the
-   original amount, the CAD reference amount, the rate and the quote date.
+   original amount, the CAD reference amount, the rate, the quote date and the source.
 2. **Budget:** pick Rent, set a limit of 3000, click **Set budget**. A line such as
    `[WARNING] Rent: 2650.00 of 3000.00 CAD used (88.3%), 350.00 left. Close to the limit.` appears.
 3. Go back to **Transactions** and add another 100 CAD in Rent. The Budget tab updates by itself
    (**Refresh status** also works).
-4. **Summary:** choose a date in the month to see income, spending, net, category totals and the
-   transactions. **Export CSV…** saves the month to a file.
+4. **Summary:** select the same year and month, then select **Spending** and **Rent**. Check that
+   the totals and list show Rent spending only. **Export CSV…** exports the matching transactions.
 5. Close and reopen the app: your data is still there.
 
 ## Features
 
 - **Transactions:** add positive CAD, USD or CNY income or spending; each row shows the original
-  amount, the CAD reference estimate, the quote date, the note and the pending-conversion status.
+  amount, the CAD reference estimate, the quote date and source for foreign currency, the note
+  and the pending-conversion status. Select a pending transaction and click **Retry conversion**
+  to look up its original date again. A successful retry updates that record and the spending totals.
 - **Exchange rates:** Bank of Canada Valet historical quotes, using the quote on or before the
   transaction date. If no quote can be found, the transaction is saved as **PENDING CONVERSION** and
   is excluded from totals instead of being counted as zero.
@@ -54,24 +56,30 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
   and including 100% of the limit) or `OVER` (above 100%). The selected month refreshes automatically
   after a transaction is saved; **Refresh status** also updates it manually. Income and pending
   conversions are excluded from spending totals.
-- **Summary:** choose any date in a month to see income, spending, net, category totals and the
-  underlying transactions. Pending conversions stay visible in the list and are flagged as excluded
-  from the totals.
-- **Categories:** add names, rename selected categories and delete unused categories. Renaming
-  updates existing transactions and budgets together. Category names are unique without regard to case.
+- **Dates:** click the calendar next to a transaction date to choose a day. In Budget and Summary,
+  choose the month and year directly or use the arrows to move to the adjacent period.
+- **Summary:** choose a month or **All months** for the selected year, then filter by type and category.
+  The totals and the transaction list use the same filters. Pending conversions remain in the list
+  and are flagged as excluded from the totals. A completed transaction or conversion refreshes the
+  selected period automatically. **Refresh summary** also reads the latest saved ledger from disk.
+- **Categories:** choose Income or Spending when creating a category. Transactions show the choices
+  for their selected type, and Budget only offers spending categories. Renaming updates existing
+  transactions and budgets, and unused categories can be deleted. Category names are unique without
+  regard to case.
 - **Local storage:** transactions, budgets and categories are saved to
   `~/.csc207-budget/ledger.json`. Reopening the app restores them. If the file cannot be read, the app
-  shows an error before opening the ledger.
-- **CSV export:** in Summary, choose a month and click **Export CSV…**. The UTF-8 file contains that
-  month's transaction rows, original and CAD amounts, and the quote date. Rows waiting for conversion
+  shows an error before opening the ledger. Existing ledgers keep their recorded transactions and
+  budgets. The first save with typed categories upgrades the ledger format to version 2.
+- **CSV export:** in Summary, click **Export CSV…** to save the transactions matching the period and
+  filters. The UTF-8 file includes original and CAD amounts, and the quote date. Rows waiting for conversion
   have a blank CAD amount and a `PENDING` status.
 
-Not implemented yet: editing or deleting transactions, retrying a pending conversion, changing the
-base currency (it is CAD), importing CSV.
+Not implemented yet: editing or deleting transactions, changing the base currency (it is CAD),
+importing CSV.
 
 ## User stories
 
-- **Transactions (Siyuan Kevin Li):** As an international student who spends in several currencies,
+- **Transactions (Kevin Li):** As an international student who spends in several currencies,
   I want each purchase saved with its original amount and a dated CAD reference amount so that I
   understand what I really spent and keep the original record.
 - **Budget (Chris Guo):** As a student on a tight budget, I want to set a monthly budget for each
@@ -89,7 +97,7 @@ base currency (it is CAD), importing CSV.
 
 | Use case | Package | Owner |
 | --- | --- | --- |
-| AddTransaction (with exchange-rate lookup) | `usecase.add_transaction` | Siyuan Kevin Li |
+| AddTransaction (with exchange-rate lookup) | `usecase.add_transaction` | Kevin Li |
 | SetBudget | `usecase.set_budget` | Chris Guo |
 | CheckBudgetStatus (alerts) | `usecase.check_budget` | Chris Guo |
 | GetMonthlySummary | `usecase.monthly_summary` | Su Pu |
@@ -147,7 +155,7 @@ sequenceDiagram
 ```mermaid
 classDiagram
     class Money { BigDecimal amount; String currency; add(); subtract(); compareTo(); isPositive() }
-    class Category { String name }
+    class Category { String name; TransactionType type }
     class ExchangeRate { String currency; BigDecimal cadPerUnit; LocalDate observedDate; String source }
     class Transaction { String id; LocalDate date; TransactionType type; String categoryName; Money originalMoney; Optional~ExchangeRate~ exchangeRate; String note; convertedMoney() }
     class Budget { Category category; YearMonth month; Money limit }
@@ -156,11 +164,13 @@ classDiagram
     Transaction --> Money
     Transaction --> ExchangeRate
     Transaction --> TransactionType
+    Category --> TransactionType
     Budget --> Category
     Budget --> Money
 ```
 
-Amounts and rates use `BigDecimal` (never `double`) and are rounded to two decimal places.
+Amounts and rates use `BigDecimal`. The app keeps the quote's precision and rounds the
+converted CAD amount to two decimal places.
 A converted CAD amount is a **reference estimate** and may differ from what a bank charged.
 
 ## Design patterns
@@ -202,12 +212,13 @@ the app from saving at the same time. See [JsonLedgerStore](src/main/java/framew
 
 ## Testing
 
-`mvn test` runs 92 JUnit 5 tests:
+`mvn test` runs the JUnit 5 suite, including calendar selection, annual totals and refresh across windows.
 
 - use case tests with fakes (AddTransaction, SetBudget, CheckBudget, MonthlySummary, notifications),
 - entity tests (`Money`, `Transaction`),
-- presenter and wiring tests,
-- framework tests (exchange-rate gateway with a fake fetcher, JSON ledger, CSV export, event bus),
+- presenter and Swing wiring tests, including category and summary filters,
+- integration tests for retrying pending conversions, upgrading a legacy ledger and exporting filtered CSV,
+- framework tests for the exchange-rate gateway, JSON ledger, CSV writer and event bus,
 - `ArchitectureRulesTest`, which enforces the dependency rule.
 
 No test needs the internet.
@@ -215,7 +226,7 @@ No test needs the internet.
 ## Known limitations
 
 - Base currency is CAD only; supported transaction currencies are CAD, USD and CNY.
-- Transactions cannot be edited or deleted, and a pending conversion cannot be retried yet.
+- Transactions cannot be edited or deleted.
 - There is no CSV import.
 - Single-user, single-machine storage; no sync.
 - Exchange rates are daily reference rates, not the rate a card issuer actually applied.
@@ -225,11 +236,12 @@ No test needs the internet.
 | Member | Main work |
 | --- | --- |
 | Chris Guo (`Chrisgg1216`) | Project skeleton and architecture, Budget (SetBudget, CheckBudgetStatus, alerts), Swing migration, automatic budget refresh |
-| Siyuan Kevin Li (`Siyuan-Kevin-Li`) | Transactions, Bank of Canada exchange-rate gateway, pending-conversion handling |
+| Kevin Li (`Siyuan-Kevin-Li`) | Transactions, Bank of Canada exchange-rate gateway, conversion retry and quote source, typed categories and Summary filters |
 | Su Pu (`pusu3450`) | Monthly summary, JSON ledger storage, category management, CSV export |
 
 Work was done on feature branches and merged through pull requests: #1 skeleton and Budget,
 #2 Transactions and exchange rates, #3 Summary, #4 Swing migration, #5 Budget auto-refresh,
 #6 ledger storage, categories and CSV export.
 
-Per-person notes: [Person A](PERSON_A_README.md), [Person B](PERSON_B_README.md).
+Per-person notes: [Kevin’s Transactions implementation and demo](PERSON_A_README.md) and
+[Chris’s original Budget integration notes](PERSON_B_README.md).

@@ -1,7 +1,9 @@
 package usecase.manage_categories;
 
+import entity.Category;
+
 import java.util.List;
 
 public interface CategoryManagementOutputBoundary {
-    void present(List<String> categories, String message, boolean error);
+    void present(List<Category> categories, String message, boolean error);
 }

@@ -3,63 +3,95 @@ package framework;
 import adapter.ExportCsvController;
 import adapter.MonthlySummaryController;
 import adapter.MonthlySummaryViewModel;
+import entity.TransactionType;
+import usecase.MonthlyTransactions.Query;
+import usecase.port.LedgerAccessException;
 
 import javax.swing.BorderFactory;
-import javax.swing.BoxLayout;
+import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
-import javax.swing.JComponent;
+import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
-import javax.swing.JSpinner;
 import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
-import java.awt.Component;
-import java.awt.FlowLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.function.Supplier;
 
 /** The Summary tab: income, spending, net, category totals and the month's transactions. */
 public final class MonthlySummaryPanel extends JPanel {
-    private final JSpinner date = DateSpinners.create("Any date in the month to show");
-    private final JLabel heading = new JLabel(" ");
-    private final JLabel totals = new JLabel(" ");
-    private final JLabel exportResult = new JLabel(" ");
+    private final MonthPicker period = new MonthPicker("Summary period", true);
+    private static final CategoryChoice ALL_CATEGORIES = new CategoryChoice(null);
+    private final JComboBox<TypeChoice> type = new JComboBox<>(new TypeChoice[] {
+            new TypeChoice("All types", null), new TypeChoice("Income", TransactionType.INCOME),
+            new TypeChoice("Spending", TransactionType.SPENDING)
+    });
+    private final JComboBox<CategoryChoice> category = new JComboBox<>();
+    private final JLabel heading = LedgerStyle.label(" ", 19, LedgerStyle.INK);
+    private final JLabel totals = LedgerStyle.label(" ", 15, LedgerStyle.INK);
+    private final JLabel actionResult = new JLabel(" ");
     private final JTextArea message = new JTextArea(2, 40);
     private final DefaultListModel<String> categoryModel = new DefaultListModel<>();
     private final DefaultListModel<String> transactionModel = new DefaultListModel<>();
     private final JList<String> categories = new JList<>(categoryModel);
     private final JList<String> transactions = new JList<>(transactionModel);
     private final MonthlySummaryController controller;
+    private final Supplier<List<String>> categoryNames;
+    private final Runnable reload;
+
+    private record TypeChoice(String label, TransactionType type) {
+        @Override
+        public String toString() { return label; }
+    }
+
+    private record CategoryChoice(String name) {
+        @Override
+        public String toString() { return name == null ? "All categories" : name; }
+    }
 
     public MonthlySummaryPanel(MonthlySummaryController controller, MonthlySummaryViewModel viewModel,
-                               ExportCsvController exportController) {
-        super(new BorderLayout(8, 8));
+                               ExportCsvController exportController, Supplier<List<String>> categoryNames) {
+        this(controller, viewModel, exportController, categoryNames, () -> { });
+    }
+
+    public MonthlySummaryPanel(MonthlySummaryController controller, MonthlySummaryViewModel viewModel,
+                               ExportCsvController exportController, Supplier<List<String>> categoryNames,
+                               Runnable reload) {
+        super(new BorderLayout(0, 12));
         this.controller = controller;
-        setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        this.categoryNames = categoryNames;
+        this.reload = reload;
+        LedgerStyle.page(this);
 
-        JLabel dateLabel = new JLabel("Choose any date in the month:");
-        dateLabel.setLabelFor(date);
         JButton refreshButton = new JButton("Refresh summary");
-        date.addChangeListener(event -> refresh());
-        refreshButton.addActionListener(event -> refresh());
+        period.addChangeListener(this::showSelection);
+        type.addActionListener(event -> showSelection());
+        category.addActionListener(event -> showSelection());
+        refreshButton.addActionListener(event -> refreshFromDisk());
 
-        JPanel picker = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        picker.add(dateLabel);
-        picker.add(date);
-        picker.add(refreshButton);
+        type.getAccessibleContext().setAccessibleName("Summary transaction type");
+        category.getAccessibleContext().setAccessibleName("Summary category");
         JButton exportButton = new JButton("Export CSV…");
         exportButton.addActionListener(event -> chooseExportDestination(exportController));
-        picker.add(exportButton);
+        LedgerStyle.button(refreshButton, false);
+        LedgerStyle.button(exportButton, true);
+        JPanel form = new JPanel(new BorderLayout(12, 8));
+        form.setOpaque(false);
+        form.add(LedgerStyle.field("Period", period), BorderLayout.LINE_START);
+        form.add(LedgerStyle.fields(LedgerStyle.field("Type", type), LedgerStyle.field("Category", category)),
+                BorderLayout.CENTER);
+        form.add(LedgerStyle.row(refreshButton, exportButton), BorderLayout.SOUTH);
 
         message.setEditable(false);
         message.setLineWrap(true);
@@ -67,36 +99,36 @@ public final class MonthlySummaryPanel extends JPanel {
         message.setOpaque(false);
         message.getAccessibleContext().setAccessibleName("Message");
 
-        JPanel top = new JPanel();
-        top.setLayout(new BoxLayout(top, BoxLayout.Y_AXIS));
-        for (JComponent part : new JComponent[] {picker, heading, totals, message, exportResult}) {
-            part.setAlignmentX(Component.LEFT_ALIGNMENT);
-            top.add(part);
-        }
+        message.setForeground(LedgerStyle.MUTED);
+        heading.setBorder(BorderFactory.createEmptyBorder(12, 0, 4, 0));
+        JPanel top = LedgerStyle.stack(LedgerStyle.title("Spending summary"), LedgerStyle.card(form),
+                heading, totals, message);
+        actionResult.getAccessibleContext().setAccessibleName("Summary action status");
 
         categories.getAccessibleContext().setAccessibleName("Spending by category");
-        transactions.getAccessibleContext().setAccessibleName("Transactions in this month");
-        JScrollPane categoryScroll = new JScrollPane(categories);
-        categoryScroll.setBorder(BorderFactory.createTitledBorder("Spending by category"));
-        JScrollPane transactionScroll = new JScrollPane(transactions);
-        transactionScroll.setBorder(BorderFactory.createTitledBorder("Transactions in this month"));
-        JSplitPane groups = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, categoryScroll, transactionScroll);
+        transactions.getAccessibleContext().setAccessibleName("Matching transactions");
+        categories.setCellRenderer(new LedgerStyle.RowRenderer());
+        transactions.setCellRenderer(new LedgerStyle.RowRenderer());
+        JSplitPane groups = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, LedgerStyle.listCard("Spending by category", categories),
+                LedgerStyle.listCard("Transactions", transactions));
+        groups.setBorder(BorderFactory.createEmptyBorder());
         groups.setResizeWeight(0.32);
 
         add(top, BorderLayout.NORTH);
         add(groups, BorderLayout.CENTER);
+        add(actionResult, BorderLayout.SOUTH);
 
         viewModel.addStateListener(event ->
                 SwingUtilities.invokeLater(() -> render(viewModel.getState())));
-        viewModel.addExportListener(event -> exportResult.setText((String) event.getNewValue()));
+        viewModel.addExportListener(event -> showAction((String) event.getNewValue(), false));
         refresh();
     }
 
     private void chooseExportDestination(ExportCsvController exportController) {
-        LocalDate selectedDate = DateSpinners.toLocalDate(date);
+        Query selected = selection();
         JFileChooser chooser = new JFileChooser();
-        chooser.setDialogTitle("Export monthly transactions");
-        chooser.setSelectedFile(new java.io.File("transactions-" + YearMonth.from(selectedDate) + ".csv"));
+        chooser.setDialogTitle("Export matching transactions");
+        chooser.setSelectedFile(new java.io.File("transactions-" + selected.periodKey() + ".csv"));
         if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) {
             return;
         }
@@ -109,12 +141,62 @@ public final class MonthlySummaryPanel extends JPanel {
                 JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
             return;
         }
-        exportController.exportMonth(selectedDate, destination.toString());
+        exportController.export(selected, destination.toString());
+    }
+
+    private void refreshFromDisk() {
+        try {
+            reload.run();
+            refresh();
+            showAction(LedgerStyle.refreshed(""), false);
+        } catch (LedgerAccessException ex) {
+            showAction(ex.getMessage(), true);
+        }
+    }
+
+    public void onSpendingChanged(YearMonth changed) {
+        SwingUtilities.invokeLater(() -> {
+            if (selection().includes(changed)) {
+                showSelection();
+            }
+        });
     }
 
     public void refresh() {
-        exportResult.setText(" ");
-        controller.showMonth(DateSpinners.toLocalDate(date));
+        var selected = (CategoryChoice) category.getSelectedItem();
+        var choices = new ArrayList<CategoryChoice>();
+        choices.add(ALL_CATEGORIES);
+        categoryNames.get().stream().map(CategoryChoice::new).forEach(choices::add);
+        var model = new DefaultComboBoxModel<>(choices.toArray(CategoryChoice[]::new));
+        if (choices.contains(selected)) {
+            model.setSelectedItem(selected);
+        }
+        category.setModel(model);
+        showSelection();
+    }
+
+    private void showSelection() {
+        showAction(" ", false);
+        controller.show(selection());
+    }
+
+    private Query selection() {
+        return new Query(period.getMonth(), selectedType(), selectedCategory(), period.isWholeYear());
+    }
+
+    private void showAction(String text, boolean error) {
+        actionResult.setForeground(error ? LedgerStyle.ERROR : LedgerStyle.MUTED);
+        actionResult.setText(text);
+    }
+
+    private TransactionType selectedType() {
+        TypeChoice selected = (TypeChoice) type.getSelectedItem();
+        return selected == null ? null : selected.type();
+    }
+
+    private String selectedCategory() {
+        CategoryChoice selected = (CategoryChoice) category.getSelectedItem();
+        return selected == null ? null : selected.name();
     }
 
     private void render(MonthlySummaryViewModel.State state) {

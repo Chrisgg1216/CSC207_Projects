@@ -2,7 +2,9 @@ package framework;
 
 import entity.Budget;
 import entity.Category;
+import entity.ExchangeRate;
 import entity.Transaction;
+import entity.TransactionType;
 import usecase.port.BudgetDataAccess;
 import usecase.port.CategoryManagementDataAccess;
 import usecase.port.LedgerAccessException;
@@ -27,7 +29,6 @@ import java.util.TreeSet;
 
 /** One shared, versioned ledger for transactions, budgets and category references. */
 public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataAccess, CategoryManagementDataAccess {
-    private static final List<String> DEFAULT_CATEGORIES = List.of("Food", "Rent", "Transport", "Entertainment", "Other");
     private final Path file;
     private LedgerJson.Ledger ledger;
     private String loadedJson;
@@ -35,15 +36,35 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
     public JsonLedgerStore(Path file) {
         this.file = file.toAbsolutePath().normalize();
         try {
-            loadedJson = readFile();
-            ledger = loadedJson == null
-                    ? new LedgerJson.Ledger(DEFAULT_CATEGORIES, List.of(), List.of())
-                    : LedgerJson.decode(loadedJson);
-            validateReferences();
+            loadSnapshot();
         } catch (IOException | RuntimeException ex) {
             throw new LedgerAccessException("Cannot open the ledger at " + this.file
                     + ". Check the file and permissions before restarting.", ex);
         }
+    }
+
+    /** Loads the latest complete save, retaining the current snapshot if the new file is unreadable. */
+    public synchronized void reload() {
+        try {
+            loadSnapshot();
+        } catch (IOException | RuntimeException ex) {
+            throw new LedgerAccessException("Could not refresh the ledger at " + file
+                    + ". Check the file and permissions, then refresh again.", ex);
+        }
+    }
+
+    private void loadSnapshot() throws IOException {
+        String json = readFile();
+        if (ledger != null && Objects.equals(json, loadedJson)) {
+            return;
+        }
+        if (json == null && loadedJson != null) {
+            throw new NoSuchFileException(file.toString());
+        }
+        LedgerJson.Ledger snapshot = json == null ? LedgerJson.emptyLedger() : LedgerJson.decode(json);
+        validateReferences(snapshot);
+        ledger = snapshot;
+        loadedJson = json;
     }
 
     @Override
@@ -53,12 +74,28 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
 
     @Override
     public synchronized void save(Transaction transaction) {
-        String name = currentName(transaction.categoryName())
+        String name = currentCategory(transaction.categoryName())
+                .filter(category -> category.getType() == transaction.type())
+                .map(Category::getName)
                 .orElseThrow(() -> new LedgerAccessException("The category changed. Choose a category and try again."));
         List<Transaction> updated = new ArrayList<>(ledger.transactions());
         updated.removeIf(existing -> existing.id().equals(transaction.id()));
         updated.add(withCategory(transaction, name));
         commit(new LedgerJson.Ledger(ledger.categories(), updated, ledger.budgets()));
+    }
+
+    @Override
+    public synchronized boolean saveQuoteIfPending(String transactionId, ExchangeRate quote) {
+        List<Transaction> updated = new ArrayList<>(ledger.transactions());
+        for (int i = 0; i < updated.size(); i++) {
+            Transaction existing = updated.get(i);
+            if (existing.id().equals(transactionId) && existing.exchangeRate().isEmpty()) {
+                updated.set(i, existing.withExchangeRate(quote));
+                commit(new LedgerJson.Ledger(ledger.categories(), updated, ledger.budgets()));
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -73,7 +110,9 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
 
     @Override
     public synchronized void save(Budget budget) {
-        String name = currentName(budget.getCategory().getName())
+        String name = currentCategory(budget.getCategory().getName())
+                .filter(category -> category.getType() == TransactionType.SPENDING)
+                .map(Category::getName)
                 .orElseThrow(() -> new LedgerAccessException("The category changed. Choose a category and try again."));
         List<Budget> updated = new ArrayList<>(ledger.budgets());
         updated.removeIf(existing -> matchesBudget(existing, name, budget.getMonth()));
@@ -82,27 +121,23 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
     }
 
     @Override
-    public synchronized boolean exists(String categoryName) {
-        return categoryName != null && currentName(categoryName).isPresent();
-    }
-
-    @Override
-    public synchronized List<String> findAllNames() {
+    public synchronized List<Category> findAllCategories() {
         return ledger.categories();
     }
 
     @Override
-    public synchronized void addCategory(String name) {
-        String validName = new Category(name).getName();
-        requireAvailable(validName);
-        List<String> updated = new ArrayList<>(ledger.categories());
-        updated.add(validName);
+    public synchronized void addCategory(String name, TransactionType type) {
+        Category category = new Category(name, type);
+        requireAvailable(category.getName());
+        List<Category> updated = new ArrayList<>(ledger.categories());
+        updated.add(category);
         commit(new LedgerJson.Ledger(updated, ledger.transactions(), ledger.budgets()));
     }
 
     @Override
     public synchronized void renameCategory(String currentName, String newName) {
-        String oldName = requireCategory(currentName);
+        Category existing = requireCategory(currentName);
+        String oldName = existing.getName();
         String updatedName = new Category(newName).getName();
         if (oldName.equals(updatedName)) {
             return;
@@ -110,8 +145,9 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
         if (!oldName.equalsIgnoreCase(updatedName)) {
             requireAvailable(updatedName);
         }
-        List<String> categories = ledger.categories().stream()
-                .map(name -> name.equalsIgnoreCase(oldName) ? updatedName : name).toList();
+        Category renamed = new Category(updatedName, existing.getType());
+        List<Category> categories = ledger.categories().stream()
+                .map(category -> category.equals(existing) ? renamed : category).toList();
         List<Transaction> transactions = ledger.transactions().stream()
                 .map(item -> item.categoryName().equalsIgnoreCase(oldName) ? withCategory(item, updatedName) : item)
                 .toList();
@@ -123,12 +159,13 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
 
     @Override
     public synchronized void deleteCategory(String name) {
-        String existing = requireCategory(name);
+        Category category = requireCategory(name);
+        String existing = category.getName();
         if (ledger.transactions().stream().anyMatch(item -> item.categoryName().equalsIgnoreCase(existing))
                 || ledger.budgets().stream().anyMatch(item -> item.getCategory().getName().equalsIgnoreCase(existing))) {
             throw new IllegalArgumentException("This category is used by a transaction or budget and cannot be deleted.");
         }
-        List<String> categories = ledger.categories().stream().filter(item -> !item.equals(existing)).toList();
+        List<Category> categories = ledger.categories().stream().filter(item -> !item.equals(category)).toList();
         commit(new LedgerJson.Ledger(categories, ledger.transactions(), ledger.budgets()));
     }
 
@@ -139,7 +176,7 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
             try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                  FileLock ignored = channel.lock()) {
                 if (!Objects.equals(loadedJson, readFile())) {
-                    throw new LedgerAccessException("The ledger changed in another session. Restart before saving.");
+                    throw new LedgerAccessException("The ledger changed in another session. Refresh before saving.");
                 }
                 String json = LedgerJson.encode(updated);
                 AtomicTextFile.write(file, json);
@@ -159,21 +196,21 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
         }
     }
 
-    private void validateReferences() {
+    private static void validateReferences(LedgerJson.Ledger snapshot) {
         var names = new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
-        for (String name : ledger.categories()) {
-            if (!names.add(name)) {
+        for (Category category : snapshot.categories()) {
+            if (!names.add(category.getName())) {
                 throw new IllegalArgumentException("Duplicate category in ledger.");
             }
         }
         var ids = new HashSet<String>();
-        for (Transaction transaction : ledger.transactions()) {
+        for (Transaction transaction : snapshot.transactions()) {
             if (!ids.add(transaction.id()) || !names.contains(transaction.categoryName())) {
                 throw new IllegalArgumentException("Invalid transaction references in ledger.");
             }
         }
         var budgetNamesByMonth = new HashMap<YearMonth, TreeSet<String>>();
-        for (Budget budget : ledger.budgets()) {
+        for (Budget budget : snapshot.budgets()) {
             String name = budget.getCategory().getName();
             if (!names.contains(name) || !budgetNamesByMonth.computeIfAbsent(budget.getMonth(),
                     month -> new TreeSet<>(String.CASE_INSENSITIVE_ORDER)).add(name)) {
@@ -182,19 +219,19 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
         }
     }
 
-    private Optional<String> currentName(String name) {
-        return ledger.categories().stream().filter(item -> item.equalsIgnoreCase(name.trim())).findFirst();
+    private Optional<Category> currentCategory(String name) {
+        return ledger.categories().stream().filter(item -> item.getName().equalsIgnoreCase(name.trim())).findFirst();
     }
 
-    private String requireCategory(String name) {
+    private Category requireCategory(String name) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Choose a category.");
         }
-        return currentName(name).orElseThrow(() -> new IllegalArgumentException("Category no longer exists."));
+        return currentCategory(name).orElseThrow(() -> new IllegalArgumentException("Category no longer exists."));
     }
 
     private void requireAvailable(String name) {
-        if (currentName(name).isPresent()) {
+        if (currentCategory(name).isPresent()) {
             throw new IllegalArgumentException("A category with that name already exists.");
         }
     }

@@ -1,4 +1,4 @@
-# Person A — Transactions / Milestone 2
+# Person A — Transactions (Kevin Li)
 
 ## User story and use case
 
@@ -7,13 +7,16 @@ with a dated CAD reference amount so I can see each transaction and track my
 monthly category budgets.
 
 Use case: AddTransaction. Input: transaction date, income/spending type, existing
-category, positive amount (at most 2 decimal places), CAD/USD/CNY, optional note.
+category for the selected type, positive amount (at most 2 decimal places), CAD/USD/CNY, optional note.
 Preconditions: the app is running; a category is available. Main flow: validate,
 obtain a quote if needed, save one transaction, present the updated list. CAD
 uses identity conversion. Unsupported currency/invalid input is rejected without
 saving. Missing or failed foreign quotes save a pending transaction; pending
 amounts are not included in budget spending. Postcondition: a successful record
-is available through the shared transaction repository for this session.
+is saved in the shared JSON ledger. To retry a pending conversion, select the
+original transaction and click **Retry conversion**. A successful retry attaches
+a quote to the same record and notifies Budget. If a quote is still unavailable,
+the pending record stays in the ledger and the view explains why the retry failed.
 
 ## Implementation / interfaces
 
@@ -23,15 +26,15 @@ TransactionViewModel → TransactionsPanel`.
 
 - `entity`: Transaction, TransactionType, ExchangeRate; reuses existing Money.
 - `usecase/add_transaction`: boundaries, input/output data and Interactor.
-- `usecase/port/TransactionDataAccess`: save + findAll, shared with Person C.
-- `framework/InMemoryTransactionDataAccess`: temporary implementation.
+- `usecase/port/TransactionDataAccess`: save, list and attach a quote to a pending transaction.
+- `framework/JsonLedgerStore`: persists transactions and historical quotes.
 - `framework/TransactionSpendingDataAccess`: implements the existing Budget
   port, filtering month, category, spending type and completed conversion.
 - `framework/BankOfCanadaExchangeRateGateway`: bounded HTTP timeouts, JSON
   parsing, in-session successful-quote cache, latest valid observation within
   the 14 calendar days ending on the requested date (never a future quote).
-- `app/ApplicationBuilder`: one repository instance used by Transactions and
-  Budget. Summary remains Person C's placeholder.
+- `app/ApplicationBuilder`: one ledger instance used by Transactions, Budget,
+  Summary and Categories.
 
 The UI captures inputs on the Swing event thread, performs saving/HTTP on a background
 Task, disables duplicate submission while working and updates controls on the
@@ -65,12 +68,13 @@ out-of-range quotes, caching, empty/malformed responses and network failures.
 ## TA demo
 
 1. Run `app.Launcher`; select Food, SPENDING, CAD, amount 30, today's date; Add.
-2. Show the list contains 30 CAD; add CAD 100 as INCOME and show the separate type.
+2. Switch to INCOME, select Salary and add CAD 100 in the same month.
 3. Open Budget; set Food limit 100 for the same month. Spending should be 30,
    remaining 70; income must not inflate spending.
-4. Return to Transactions; add USD 50. Show original amount, CAD estimate and
-   quote observation date. For the verified 2026-11-19 rate this is CAD 71.59.
-5. In Budget, Refresh status: Food spending should be CAD 101.59 and OVER.
+4. Return to Transactions and add a 50 USD SPENDING transaction in Food for the
+   same month. Show the original amount, CAD estimate, quote date and source.
+5. Return to Budget. The Food total should be 30 CAD plus the displayed CAD
+   estimate. If that takes the total above 100 CAD, the status shows OVER.
 6. Submit invalid amount text: show validation and no extra transaction.
 7. For a reproducible failed-API case, show `apiFailureSavesPendingInsteadOfFakeZero`
    in AddTransactionInteractorTest. This is fake-response evidence, separate from
@@ -78,15 +82,9 @@ out-of-range quotes, caching, empty/malformed responses and network failures.
 
 ## Limits and handoff
 
-This milestone does not implement transaction edit/delete, conversion retry,
-JSON persistence, Summary or dynamic base-currency settings. Data resets when
-the program exits. No financial records or real account data are included.
-
-Person C should implement TransactionDataAccess and persist explicit JSON DTOs
-(amount/rate decimal strings, ISO dates, optional quote), reconstructing the
-domain objects on load. Avoid direct reflective Gson serialization of Optional
-or Java date objects. Preserve original currency, rate date and pending state.
-Only ApplicationBuilder needs to swap in the durable repository.
+Transactions support adding and retrying a pending conversion. Editing and
+deleting transactions and changing the CAD base currency remain future work.
+Transactions, budgets and categories are saved by the shared JSON ledger.
 
 GitHub evidence:
 - Transactions PR: https://github.com/Chrisgg1216/CSC207_Projects/pull/2

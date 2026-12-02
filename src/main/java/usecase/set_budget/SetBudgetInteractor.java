@@ -3,6 +3,7 @@ package usecase.set_budget;
 import entity.Budget;
 import entity.Category;
 import entity.Money;
+import entity.TransactionType;
 import usecase.port.BudgetDataAccess;
 import usecase.port.CategoryDataAccess;
 import usecase.port.LedgerAccessException;
@@ -31,7 +32,7 @@ public class SetBudgetInteractor implements SetBudgetInputBoundary {
             presenter.prepareFailView("Please choose a category.");
             return;
         }
-        if (!categories.exists(categoryName.trim())) {
+        if (!categories.exists(categoryName.trim(), TransactionType.SPENDING)) {
             presenter.prepareFailView("Category \"" + categoryName.trim() + "\" does not exist.");
             return;
         }

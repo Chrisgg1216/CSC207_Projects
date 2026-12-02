@@ -1,5 +1,6 @@
 package framework;
 
+import entity.ExchangeRate;
 import entity.Transaction;
 import usecase.port.TransactionDataAccess;
 import java.util.LinkedHashMap;
@@ -13,6 +14,16 @@ public class InMemoryTransactionDataAccess implements TransactionDataAccess {
     @Override
     public synchronized void save(Transaction transaction) {
         transactions.put(transaction.id(), transaction);
+    }
+
+    @Override
+    public synchronized boolean saveQuoteIfPending(String transactionId, ExchangeRate quote) {
+        Transaction existing = transactions.get(transactionId);
+        if (existing == null || existing.exchangeRate().isPresent()) {
+            return false;
+        }
+        transactions.put(transactionId, existing.withExchangeRate(quote));
+        return true;
     }
 
     @Override

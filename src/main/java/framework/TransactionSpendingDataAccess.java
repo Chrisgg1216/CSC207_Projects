@@ -30,6 +30,7 @@ public class TransactionSpendingDataAccess implements SpendingDataAccess {
     @Override
     public int countPendingConversion(YearMonth month) {
         return (int) transactions.findAll().stream()
+                .filter(t -> t.type() == TransactionType.SPENDING)
                 .filter(t -> YearMonth.from(t.date()).equals(month))
                 .filter(t -> t.convertedMoney().isEmpty()).count();
     }

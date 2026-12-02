@@ -4,21 +4,18 @@ import adapter.CategoryController;
 import adapter.CategoryViewModel;
 import entity.Category;
 import entity.TransactionType;
+import usecase.port.LedgerAccessException;
 
-import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import java.awt.BorderLayout;
-import java.awt.FlowLayout;
 
 public final class CategoriesPanel extends JPanel {
     private final CategoryController controller;
@@ -28,9 +25,15 @@ public final class CategoriesPanel extends JPanel {
     private final JLabel message = new JLabel(" ");
 
     public CategoriesPanel(CategoryController controller, CategoryViewModel viewModel) {
+        this(controller, viewModel, () -> { });
+    }
+
+    public CategoriesPanel(CategoryController controller, CategoryViewModel viewModel, Runnable reloadLedger) {
         super(new BorderLayout(0, 14));
         this.controller = controller;
         LedgerStyle.page(this);
+        name.getAccessibleContext().setAccessibleName("Category name");
+        message.getAccessibleContext().setAccessibleName("Category status");
         categories.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         categories.getAccessibleContext().setAccessibleName("Categories");
         var renderer = new LedgerStyle.RowRenderer();
@@ -45,6 +48,16 @@ public final class CategoriesPanel extends JPanel {
         JButton add = new JButton("Add category");
         JButton rename = new JButton("Rename selected");
         JButton delete = new JButton("Delete selected");
+        JButton refresh = new JButton("Refresh categories");
+        refresh.addActionListener(event -> {
+            try {
+                reloadLedger.run();
+                controller.refresh();
+                showStatus(LedgerStyle.refreshed(""), false);
+            } catch (LedgerAccessException ex) {
+                showStatus(ex.getMessage(), true);
+            }
+        });
         add.addActionListener(event -> controller.add(name.getText(), (TransactionType) type.getSelectedItem()));
         rename.addActionListener(event -> {
             Category selected = categories.getSelectedValue();
@@ -71,12 +84,13 @@ public final class CategoriesPanel extends JPanel {
         LedgerStyle.button(add, true);
         LedgerStyle.button(rename, false);
         LedgerStyle.button(delete, false);
+        LedgerStyle.button(refresh, false);
         delete.setForeground(LedgerStyle.ERROR);
         JPanel form = new JPanel(new BorderLayout(0, 12));
         form.setOpaque(false);
         form.add(LedgerStyle.fields(LedgerStyle.field("Category name", name),
                 LedgerStyle.field("New category type", type)), BorderLayout.NORTH);
-        form.add(LedgerStyle.row(add, rename, delete), BorderLayout.CENTER);
+        form.add(LedgerStyle.row(add, rename, delete, refresh), BorderLayout.CENTER);
         add(LedgerStyle.stack(LedgerStyle.title("Categories"), LedgerStyle.card(form)), BorderLayout.NORTH);
         add(LedgerStyle.listCard("Saved categories", categories), BorderLayout.CENTER);
         add(message, BorderLayout.SOUTH);
@@ -94,10 +108,14 @@ public final class CategoriesPanel extends JPanel {
         state.categories().forEach(model::addElement);
         categories.setSelectedValue(selected, true);
         String text = state.message();
-        message.setForeground(state.error() ? LedgerStyle.ERROR : LedgerStyle.MUTED);
-        message.setText(text.isEmpty() ? " " : (state.error() ? "Error: " : "") + text);
+        showStatus(text, state.error());
         if (!state.error() && !text.isEmpty()) {
             name.setText("");
         }
+    }
+
+    private void showStatus(String text, boolean error) {
+        message.setForeground(error ? LedgerStyle.ERROR : LedgerStyle.MUTED);
+        message.setText(text.isEmpty() ? " " : (error ? "Error: " : "") + text);
     }
 }

@@ -129,6 +129,6 @@ public class ApplicationBuilder {
         CategoryViewModel viewModel = new CategoryViewModel();
         CategoryPresenter presenter = new CategoryPresenter(viewModel);
         CategoryController controller = new CategoryController(new CategoryManagementInteractor(ledger, presenter));
-        return new CategoriesPanel(controller, viewModel);
+        return new CategoriesPanel(controller, viewModel, ledger::reload);
     }
 }

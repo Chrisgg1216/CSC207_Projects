@@ -30,7 +30,7 @@ public final class ExportCsvInteractor implements ExportCsvInputBoundary {
             List<Transaction> rows = MonthlyTransactions.select(transactions, query);
             writer.write(destination, rows);
             String scope = query.isFiltered() ? "matching " : "";
-            presenter.showExportResult("Exported " + rows.size() + " " + scope + "transaction(s) for " + query.month() + ".");
+            presenter.showExportResult("Exported " + rows.size() + " " + scope + "transaction(s) for " + query.periodKey() + ".");
         } catch (LedgerAccessException ex) {
             presenter.showExportResult(ex.getMessage());
         }

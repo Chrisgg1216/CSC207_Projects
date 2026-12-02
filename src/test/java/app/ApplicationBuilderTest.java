@@ -27,6 +27,7 @@ import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
 import java.math.BigDecimal;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -263,7 +264,7 @@ class ApplicationBuilderTest {
     }
 
     @Test
-    void invalidDatesRejectAddAndSummaryExport() throws Exception {
+    void invalidTypedDateRejectsTransaction() throws Exception {
         Path file = temp.resolve("ledger.json");
         var screens = new JTabbedPane[1];
         SwingUtilities.invokeAndWait(() -> {
@@ -280,15 +281,84 @@ class ApplicationBuilderTest {
             var tabs = screens[0];
             assertTrue(byAccessibleName(tabs.getSelectedComponent(), JTextArea.class, "Message")
                     .getText().contains("Enter a valid date"));
-            tabs.setSelectedIndex(2);
-            var summary = tabs.getSelectedComponent();
-            dateText(summary, "Any date in the month to show").setText("2026-02-30");
-            click(summary, "Export CSV…");
         });
-        SwingUtilities.invokeAndWait(() -> assertTrue(
-                byAccessibleName(screens[0].getSelectedComponent(), JTextArea.class, "Message")
-                        .getText().contains("Enter a valid date")));
         assertTrue(new JsonLedgerStore(file).findAll().isEmpty());
+    }
+
+    @Test
+    void refreshReloadsDiskAndRetainsTheSelectedYearTypeAndCategory() throws Exception {
+        Path file = temp.resolve("ledger.json");
+        LocalDate today = LocalDate.now();
+        LocalDate january = today.withDayOfMonth(1).withMonth(1);
+        var tabs = new JTabbedPane[1];
+        SwingUtilities.invokeAndWait(() -> {
+            tabs[0] = new ApplicationBuilder(file).buildTabs();
+            tabs[0].setSelectedIndex(2);
+            Component summary = tabs[0].getSelectedComponent();
+            selectChoice(categoryBox(summary, "Summary period month"), "All months");
+            selectChoice(categoryBox(summary, "Summary transaction type"), "Spending");
+            selectChoice(categoryBox(summary, "Summary category"), "Food");
+        });
+        JsonLedgerStore otherWindow = new JsonLedgerStore(file);
+        saveCad(otherWindow, january, TransactionType.SPENDING, "Food", "20");
+        saveCad(otherWindow, january.withMonth(12), TransactionType.SPENDING, "Food", "15");
+        saveCad(otherWindow, january.minusYears(1), TransactionType.SPENDING, "Food", "90");
+        saveCad(otherWindow, january, TransactionType.SPENDING, "Rent", "80");
+        SwingUtilities.invokeAndWait(() -> click(tabs[0].getSelectedComponent(), "Refresh summary"));
+        SwingUtilities.invokeAndWait(() -> {
+            Component summary = tabs[0].getSelectedComponent();
+            assertTrue(listContains(summary, "Food  |  35.00 CAD"));
+            assertFalse(listContains(summary, "Rent"));
+            assertTrue(byAccessibleName(summary, JLabel.class, "Summary action status").getText().contains("Refreshed"));
+        });
+        Files.writeString(file, "{broken");
+        SwingUtilities.invokeAndWait(() -> {
+            Component summary = tabs[0].getSelectedComponent();
+            click(summary, "Refresh summary");
+            assertTrue(byAccessibleName(summary, JLabel.class, "Summary action status").getText().contains("Could not refresh"));
+            assertTrue(listContains(summary, "Food  |  35.00 CAD"));
+        });
+    }
+
+    @Test
+    void summaryUpdatesWhenBackgroundSaveFinishesAfterSwitchingTabs() throws Exception {
+        Path file = temp.resolve("ledger.json");
+        var releaseQuote = new CountDownLatch(1);
+        var saved = new CountDownLatch(1);
+        var tabs = new JTabbedPane[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                tabs[0] = new ApplicationBuilder(file, (currency, date) -> {
+                    try {
+                        assertTrue(releaseQuote.await(5, TimeUnit.SECONDS));
+                    } catch (InterruptedException ex) {
+                        throw new AssertionError(ex);
+                    }
+                    return Optional.of(new ExchangeRate(currency, new BigDecimal("1.4"), date, "Test rate"));
+                }).buildTabs();
+                Component transactions = tabs[0].getSelectedComponent();
+                categoryBox(transactions, "Original currency").setSelectedItem("USD");
+                categoryBox(transactions, "Transaction category").setSelectedItem("Food");
+                field(transactions, "Original amount").setText("20");
+                JButton add = button(transactions, "Add transaction");
+                add.addPropertyChangeListener("enabled", event -> {
+                    if (Boolean.TRUE.equals(event.getNewValue())) saved.countDown();
+                });
+                add.doClick();
+                tabs[0].setSelectedIndex(2);
+                Component summary = tabs[0].getSelectedComponent();
+                selectChoice(categoryBox(summary, "Summary category"), "Food");
+                assertFalse(listContains(summary, "28.00 CAD"));
+            });
+        } finally {
+            releaseQuote.countDown();
+        }
+        assertTrue(saved.await(5, TimeUnit.SECONDS));
+        SwingUtilities.invokeAndWait(() -> {
+            Component summary = tabs[0].getSelectedComponent();
+            assertTrue(listContains(summary, "Food  |  28.00 CAD"));
+            assertEquals("Food", categoryBox(summary, "Summary category").getSelectedItem().toString());
+        });
     }
 
     private static JTextField dateText(Component panel, String label) {

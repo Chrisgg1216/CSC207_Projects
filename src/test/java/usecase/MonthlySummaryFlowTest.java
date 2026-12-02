@@ -13,6 +13,7 @@ import usecase.monthly_summary.MonthlySummaryInteractor;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Optional;
 
@@ -62,6 +63,24 @@ class MonthlySummaryFlowTest {
         assertTrue(viewModel.getState().transactionLines().isEmpty());
         assertFalse(viewModel.getState().message().contains("Pending"));
         assertEquals("No transactions for this month.", viewModel.getState().message());
+    }
+
+    @Test
+    void switchingBetweenWholeYearAndMonthRecalculatesTotalsAndEmptyPeriodMessage() {
+        save("income", "2026-01-01", INCOME, "Salary", "100", "CAD", "1");
+        save("spent", "2026-12-31", SPENDING, "Food", "15", "CAD", "1");
+
+        controller.show(new MonthlyTransactions.Query(YearMonth.of(2026, 5), null, null, true));
+        assertEquals("2026", viewModel.getState().heading());
+        assertEquals("Income: 100.00 CAD     Spending: 15.00 CAD     Net: 85.00 CAD", viewModel.getState().totals());
+        controller.showMonth(LocalDate.of(2026, 5, 1));
+        assertEquals("No transactions for this month.", viewModel.getState().message());
+        assertTrue(viewModel.getState().transactionLines().isEmpty());
+
+        controller.show(new MonthlyTransactions.Query(YearMonth.of(2027, 5), null, null, true));
+        assertEquals("2027", viewModel.getState().heading());
+        assertEquals("No transactions for this year.", viewModel.getState().message());
+        assertEquals("Income: 0.00 CAD     Spending: 0.00 CAD     Net: 0.00 CAD", viewModel.getState().totals());
     }
 
     private void save(String id, String dateText, TransactionType type, String category,

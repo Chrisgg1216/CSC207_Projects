@@ -39,7 +39,7 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
    `[WARNING] Rent: 2650.00 of 3000.00 CAD used (88.3%), 350.00 left. Close to the limit.` appears.
 3. Go back to **Transactions** and add another 100 CAD in Rent. The Budget tab updates by itself
    (**Refresh status** also works).
-4. **Summary:** choose a date in the same month, then select **Spending** and **Rent**. Check that
+4. **Summary:** select the same year and month, then select **Spending** and **Rent**. Check that
    the totals and list show Rent spending only. **Export CSV…** exports the matching transactions.
 5. Close and reopen the app: your data is still there.
 
@@ -56,9 +56,12 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
   and including 100% of the limit) or `OVER` (above 100%). The selected month refreshes automatically
   after a transaction is saved; **Refresh status** also updates it manually. Income and pending
   conversions are excluded from spending totals.
-- **Summary:** choose a month, then optionally filter by Income or Spending and by category.
+- **Dates:** click the calendar next to a transaction date to choose a day. In Budget and Summary,
+  choose the month and year directly or use the arrows to move to the adjacent period.
+- **Summary:** choose a month or **All months** for the selected year, then filter by type and category.
   The totals and the transaction list use the same filters. Pending conversions remain in the list
-  and are flagged as excluded from the totals.
+  and are flagged as excluded from the totals. A completed transaction or conversion refreshes the
+  selected period automatically. **Refresh summary** also reads the latest saved ledger from disk.
 - **Categories:** choose Income or Spending when creating a category. Transactions show the choices
   for their selected type, and Budget only offers spending categories. Renaming updates existing
   transactions and budgets, and unused categories can be deleted. Category names are unique without
@@ -67,7 +70,7 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
   `~/.csc207-budget/ledger.json`. Reopening the app restores them. If the file cannot be read, the app
   shows an error before opening the ledger. Existing ledgers keep their recorded transactions and
   budgets. The first save with typed categories upgrades the ledger format to version 2.
-- **CSV export:** in Summary, click **Export CSV…** to save the transactions matching the month and
+- **CSV export:** in Summary, click **Export CSV…** to save the transactions matching the period and
   filters. The UTF-8 file includes original and CAD amounts, and the quote date. Rows waiting for conversion
   have a blank CAD amount and a `PENDING` status.
 
@@ -209,7 +212,7 @@ the app from saving at the same time. See [JsonLedgerStore](src/main/java/framew
 
 ## Testing
 
-`mvn test` runs the JUnit 5 suite. The latest run passed all 100 tests.
+`mvn test` runs the JUnit 5 suite, including calendar selection, annual totals and refresh across windows.
 
 - use case tests with fakes (AddTransaction, SetBudget, CheckBudget, MonthlySummary, notifications),
 - entity tests (`Money`, `Transaction`),

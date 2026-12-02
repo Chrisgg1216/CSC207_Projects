@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -91,6 +92,53 @@ class JsonLedgerStoreTest {
         assertThrows(LedgerAccessException.class, () -> new JsonLedgerStore(file));
         assertThrows(LedgerAccessException.class, () -> first.addCategory("Travel", TransactionType.SPENDING));
         assertEquals("{broken", Files.readString(file));
+    }
+
+    @Test
+    void reloadSeesAnotherWindowsChangesAndAllowsNewSaves() {
+        Path file = temp.resolve("ledger.json");
+        var viewer = new JsonLedgerStore(file);
+        viewer.reload();
+        assertFalse(Files.exists(file));
+        var writer = new JsonLedgerStore(file);
+        writer.addCategory("Books", TransactionType.SPENDING);
+        Transaction purchase = transaction("book", "Books", Optional.empty());
+        writer.save(purchase);
+        writer.save(new Budget(new Category("Books"), MONTH, money("25", "CAD")));
+
+        viewer.reload();
+        assertEquals(List.of(purchase), viewer.findAll());
+        assertTrue(viewer.exists("Books"));
+        assertEquals(money("25", "CAD"), viewer.find("Books", MONTH).orElseThrow().getLimit());
+        viewer.renameCategory("Books", "Reading");
+        writer.reload();
+        assertEquals("Reading", writer.findAll().get(0).categoryName());
+        assertTrue(writer.find("Reading", MONTH).isPresent());
+    }
+
+    @Test
+    void invalidOrMissingReplacementPreservesTheLastValidSnapshotAndBlocksStaleSaves() throws Exception {
+        Path file = temp.resolve("ledger.json");
+        var store = new JsonLedgerStore(file);
+        Transaction purchase = transaction("one", "Food", Optional.empty());
+        store.save(purchase);
+        String saved = Files.readString(file);
+        String invalid = saved.replace("\"category\": \"Food\"", "\"category\": \"Unknown\"");
+        Files.writeString(file, invalid);
+        assertThrows(LedgerAccessException.class, store::reload);
+        assertEquals(List.of(purchase), store.findAll());
+        assertThrows(LedgerAccessException.class, () -> store.addCategory("Travel", TransactionType.SPENDING));
+        assertEquals(invalid, Files.readString(file));
+
+        Files.delete(file);
+        assertThrows(LedgerAccessException.class, store::reload);
+        assertEquals(List.of(purchase), store.findAll());
+        assertThrows(LedgerAccessException.class, () -> store.addCategory("Travel", TransactionType.SPENDING));
+        assertFalse(Files.exists(file));
+        Files.writeString(file, saved);
+        store.reload();
+        store.addCategory("Travel", TransactionType.SPENDING);
+        assertTrue(new JsonLedgerStore(file).exists("Travel"));
     }
 
     @Test

@@ -1,6 +1,7 @@
 package framework;
 
 import adapter.ExportCsvController;
+import adapter.MonthlySummaryController;
 import adapter.MonthlySummaryPresenter;
 import adapter.MonthlySummaryViewModel;
 import entity.ExchangeRate;
@@ -9,12 +10,16 @@ import entity.Transaction;
 import entity.TransactionType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import usecase.MonthlyTransactions.Query;
 import usecase.export_csv.ExportCsvInteractor;
+import usecase.monthly_summary.MonthlySummaryInteractor;
 
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -77,6 +82,48 @@ class ExportCsvFlowTest {
         assertEquals(2, lines.size());
         assertTrue(lines.get(1).contains("Included Food spending"));
         assertTrue(lines.get(1).contains("PENDING"));
+    }
+
+    @Test
+    void yearSummaryAndExportUseTheSameFilteredRowsAndPeriod() throws Exception {
+        var store = new InMemoryTransactionDataAccess();
+        LocalDate firstDay = LocalDate.of(2026, 1, 1);
+        LocalDate lastDay = LocalDate.of(2026, 12, 31);
+        var quote = new ExchangeRate("USD", new BigDecimal("1.38"), firstDay, "Test");
+        store.save(transaction("jan", firstDay, Optional.of(quote), "January purchase"));
+        store.save(transaction("dec", lastDay, Optional.empty(), "December purchase"));
+        store.save(transaction("prior", firstDay.minusDays(1), Optional.empty(), "Previous year"));
+        store.save(transaction("next", lastDay.plusDays(1), Optional.empty(), "Following year"));
+        store.save(new Transaction("income", firstDay, TransactionType.INCOME, "Food",
+                new Money(BigDecimal.TEN, "USD"), Optional.of(quote), "Food refund"));
+        store.save(new Transaction("rent", lastDay, TransactionType.SPENDING, "Rent",
+                new Money(BigDecimal.TEN, "USD"), Optional.empty(), "Rent expense"));
+
+        var viewModel = new MonthlySummaryViewModel();
+        var presenter = new MonthlySummaryPresenter(viewModel);
+        var summary = new MonthlySummaryController(new MonthlySummaryInteractor(store, presenter, "CAD"));
+        var export = new ExportCsvController(new ExportCsvInteractor(store, new CsvTransactionWriter(), presenter));
+        var exportStatus = new AtomicReference<String>();
+        viewModel.addExportListener(event -> exportStatus.set((String) event.getNewValue()));
+        var selection = new Query(YearMonth.of(2026, 6), TransactionType.SPENDING, "food", true);
+
+        summary.show(selection);
+        var state = viewModel.getState();
+        assertEquals("2026 (filtered results)", state.heading());
+        assertEquals("Income: 0.00 CAD     Spending: 13.80 CAD     Net: -13.80 CAD", state.totals());
+        assertEquals(List.of("Food  |  13.80 CAD"), state.categoryLines());
+        assertTrue(state.message().contains("Pending conversions excluded: 1"));
+        assertEquals(2, state.transactionLines().size());
+        assertTrue(state.transactionLines().get(0).contains("December purchase"));
+        assertTrue(state.transactionLines().get(1).contains("January purchase"));
+
+        Path csv = temp.resolve("year.csv");
+        export.export(selection, csv.toString());
+        assertEquals("Exported 2 matching transaction(s) for 2026.", exportStatus.get());
+        var rows = Files.readAllLines(csv);
+        assertEquals(3, rows.size());
+        assertTrue(rows.get(1).contains(",PENDING,,\"December purchase\""));
+        assertTrue(rows.get(2).contains(",13.80,CONVERTED,2026-01-01,\"January purchase\""));
     }
 
     private static Transaction transaction(String id, LocalDate date, Optional<ExchangeRate> quote, String note) {

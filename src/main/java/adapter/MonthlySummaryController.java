@@ -18,6 +18,10 @@ public final class MonthlySummaryController {
     }
 
     public void showMonth(LocalDate selectedDate, TransactionType type, String category) {
-        summary.execute(Query.forDate(selectedDate, type, category));
+        show(Query.forDate(selectedDate, type, category));
+    }
+
+    public void show(Query selection) {
+        summary.execute(selection);
     }
 }

@@ -3,8 +3,11 @@ package adapter;
 import entity.Transaction;
 import usecase.add_transaction.AddTransactionOutputBoundary;
 import usecase.add_transaction.AddTransactionOutputData;
+import usecase.delete_transaction.DeleteTransactionOutputBoundary;
 
-public class TransactionPresenter implements AddTransactionOutputBoundary {
+import java.util.List;
+
+public class TransactionPresenter implements AddTransactionOutputBoundary, DeleteTransactionOutputBoundary {
     private final TransactionViewModel viewModel;
 
     public TransactionPresenter(TransactionViewModel viewModel) {
@@ -13,10 +16,18 @@ public class TransactionPresenter implements AddTransactionOutputBoundary {
 
     @Override
     public void prepareSuccessView(AddTransactionOutputData output) {
-        var rows = output.transactions().stream()
+        viewModel.update(rows(output.transactions()), output.message(), false);
+    }
+
+    @Override
+    public void prepareDeletionResult(List<Transaction> transactions, String message, boolean canUndoDelete) {
+        viewModel.update(rows(transactions), message, false, canUndoDelete);
+    }
+
+    private List<TransactionViewModel.Row> rows(List<Transaction> transactions) {
+        return transactions.stream()
                 .map(item -> new TransactionViewModel.Row(item.id(), format(item), item.exchangeRate().isEmpty()))
                 .toList();
-        viewModel.update(rows, output.message(), false);
     }
 
     private String format(Transaction t) {

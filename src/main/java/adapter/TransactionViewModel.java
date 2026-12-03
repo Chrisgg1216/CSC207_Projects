@@ -13,10 +13,10 @@ public class TransactionViewModel {
         }
     }
 
-    public record State(List<Row> rows, String message, boolean error) { }
+    public record State(List<Row> rows, String message, boolean error, boolean canUndoDelete) { }
 
     private final PropertyChangeSupport changes = new PropertyChangeSupport(this);
-    private volatile State state = new State(List.of(), "", false);
+    private volatile State state = new State(List.of(), "", false, false);
 
     public State getState() { return state; }
     public List<String> getLines() { return state.rows().stream().map(Row::text).toList(); }
@@ -24,7 +24,11 @@ public class TransactionViewModel {
     public boolean isError() { return state.error(); }
 
     public synchronized void update(List<Row> rows, String message, boolean error) {
-        state = new State(List.copyOf(rows), message, error);
+        update(rows, message, error, state.canUndoDelete());
+    }
+
+    public synchronized void update(List<Row> rows, String message, boolean error, boolean canUndoDelete) {
+        state = new State(List.copyOf(rows), message, error, canUndoDelete);
         changes.firePropertyChange("state", null, state);
     }
 

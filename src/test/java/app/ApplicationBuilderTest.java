@@ -1,8 +1,10 @@
 package app;
 
+import adapter.DeleteTransactionController;
 import adapter.TransactionController;
 import adapter.TransactionPresenter;
 import adapter.TransactionViewModel;
+import entity.Budget;
 import entity.Category;
 import entity.ExchangeRate;
 import entity.Money;
@@ -14,6 +16,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import usecase.add_transaction.AddTransactionInteractor;
+import usecase.delete_transaction.DeleteTransactionInteractor;
+import usecase.port.SpendingChangeNotifier;
 
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -26,12 +30,16 @@ import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Rectangle;
+import java.awt.event.MouseEvent;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -217,6 +225,7 @@ class ApplicationBuilderTest {
         try {
             SwingUtilities.invokeAndWait(() -> {
                 var viewModel = new TransactionViewModel();
+                var presenter = new TransactionPresenter(viewModel);
                 var controller = new TransactionController(new AddTransactionInteractor(ledger, ledger, (currency, date) -> {
                     rateRequested.countDown();
                     try {
@@ -226,8 +235,10 @@ class ApplicationBuilderTest {
                         throw new AssertionError(ex);
                     }
                     return Optional.of(new ExchangeRate(currency, new BigDecimal("1.4"), date, "Test quote"));
-                }, new TransactionPresenter(viewModel), Clock.systemDefaultZone()));
-                panels[0] = new TransactionsPanel(controller, viewModel, ledger::findAllNames);
+                }, presenter, Clock.systemDefaultZone()));
+                var deletion = new DeleteTransactionController(new DeleteTransactionInteractor(
+                        ledger, presenter, SpendingChangeNotifier.NONE));
+                panels[0] = new TransactionsPanel(controller, deletion, viewModel, ledger::findAllNames);
                 var panel = panels[0];
                 dateText(panel, "Transaction date").setText(typedDate.toString());
                 categoryBox(panel, "Transaction category").setSelectedItem("Food");
@@ -261,6 +272,90 @@ class ApplicationBuilderTest {
         assertEquals(typedDate, entries.get(0).date());
         assertEquals(typedDate, entries.get(0).exchangeRate().orElseThrow().observedDate());
         assertEquals("Lunch", entries.get(0).note());
+    }
+
+    @Test
+    void hoveredTransactionCanBeDeletedAndRestoredAcrossAllScreens() throws Exception {
+        Path file = temp.resolve("ledger.json");
+        LocalDate date = LocalDate.now();
+        JsonLedgerStore ledger = new JsonLedgerStore(file);
+        Transaction lunch = new Transaction("lunch", date, TransactionType.SPENDING, "Food",
+                new Money(new BigDecimal("20"), "USD"),
+                Optional.of(new ExchangeRate("USD", new BigDecimal("1.4"), date, "Test quote")), "Lunch");
+        ledger.save(lunch);
+        saveCad(ledger, date, TransactionType.SPENDING, "Rent", "7");
+        List<Transaction> original = ledger.findAll();
+        ledger.save(new Budget(new Category("Food"), YearMonth.from(date), new Money(new BigDecimal("100"), "CAD")));
+        JTabbedPane[] screens = new JTabbedPane[1];
+
+        SwingUtilities.invokeAndWait(() -> {
+            screens[0] = new ApplicationBuilder(file).buildTabs();
+            screens[0].setSize(900, 620);
+        });
+        var deleted = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> {
+            Component transactions = screens[0].getComponentAt(0);
+            layoutTree(screens[0]);
+            JList<?> rows = first(transactions, JList.class);
+            rows.setSelectedIndex(1);
+            JButton delete = button(transactions, "Delete");
+            assertFalse(delete.isVisible());
+            Rectangle row = rows.getCellBounds(0, 0);
+            rows.dispatchEvent(new MouseEvent(rows, MouseEvent.MOUSE_MOVED, 0, 0,
+                    row.x + 10, row.y + row.height / 2, 0, false));
+            assertTrue(delete.isVisible());
+            Rectangle buttonInList = SwingUtilities.convertRectangle(delete.getParent(), delete.getBounds(), rows);
+            assertTrue(row.contains(buttonInList));
+            rows.dispatchEvent(new MouseEvent(rows, MouseEvent.MOUSE_EXITED, 0, 0,
+                    buttonInList.x + 1, buttonInList.y + 1, 0, false));
+            assertTrue(delete.isVisible(), "Crossing from the row onto Delete must keep it visible");
+
+            watchTransactionOperation(transactions, deleted);
+            delete.doClick();
+        });
+        assertTrue(deleted.await(5, TimeUnit.SECONDS), "Delete did not finish");
+        assertEquals(original.subList(1, 2), new JsonLedgerStore(file).findAll());
+
+        var restored = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> {
+            Component transactions = screens[0].getComponentAt(0);
+            assertFalse(listContains(transactions, "Lunch"));
+            assertTrue(listContains(transactions, "Rent"));
+            assertTrue(listContains(screens[0].getComponentAt(1), "Food: 0.00 of 100.00 CAD"));
+            assertFalse(listContains(screens[0].getComponentAt(2), "Lunch"));
+            assertEquals("Transaction deleted.", byAccessibleName(transactions, JTextArea.class, "Message").getText());
+            JButton undo = button(transactions, "Undo delete");
+            assertTrue(undo.isVisible());
+            watchTransactionOperation(transactions, restored);
+            undo.doClick();
+        });
+        assertTrue(restored.await(5, TimeUnit.SECONDS), "Undo did not finish");
+        assertEquals(original, new JsonLedgerStore(file).findAll());
+        SwingUtilities.invokeAndWait(() -> {
+            Component transactions = screens[0].getComponentAt(0);
+            assertTrue(listContains(transactions, "Lunch"));
+            assertTrue(listContains(screens[0].getComponentAt(1), "Food: 28.00 of 100.00 CAD"));
+            assertTrue(listContains(screens[0].getComponentAt(2), "Lunch"));
+            assertEquals("Transaction restored.", byAccessibleName(transactions, JTextArea.class, "Message").getText());
+            assertFalse(button(transactions, "Undo delete").isVisible());
+        });
+    }
+
+    private static void layoutTree(Container parent) {
+        parent.doLayout();
+        for (Component child : parent.getComponents()) {
+            if (child instanceof Container nested) {
+                layoutTree(nested);
+            }
+        }
+    }
+
+    private static void watchTransactionOperation(Component transactions, CountDownLatch finished) {
+        button(transactions, "Add transaction").addPropertyChangeListener("enabled", event -> {
+            if (Boolean.TRUE.equals(event.getNewValue())) {
+                finished.countDown();
+            }
+        });
     }
 
     @Test

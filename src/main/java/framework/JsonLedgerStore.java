@@ -85,6 +85,33 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
     }
 
     @Override
+    public synchronized Optional<DeletedTransaction> delete(String transactionId) {
+        List<Transaction> updated = new ArrayList<>(ledger.transactions());
+        for (int index = 0; index < updated.size(); index++) {
+            if (updated.get(index).id().equals(transactionId)) {
+                Transaction removed = updated.remove(index);
+                commit(new LedgerJson.Ledger(ledger.categories(), updated, ledger.budgets()));
+                return Optional.of(new DeletedTransaction(removed, index));
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public synchronized void restore(DeletedTransaction deleted) {
+        Transaction transaction = deleted.transaction();
+        List<Transaction> updated = new ArrayList<>(ledger.transactions());
+        if (updated.stream().anyMatch(item -> item.id().equals(transaction.id()))) {
+            throw new LedgerAccessException("This transaction is already in the ledger.");
+        }
+        // A legacy category can have both income and spending records.
+        currentCategory(transaction.categoryName()).orElseThrow(() -> new LedgerAccessException(
+                "The original category no longer exists. Recreate it before undoing the deletion."));
+        updated.add(Math.min(deleted.index(), updated.size()), transaction);
+        commit(new LedgerJson.Ledger(ledger.categories(), updated, ledger.budgets()));
+    }
+
+    @Override
     public synchronized boolean saveQuoteIfPending(String transactionId, ExchangeRate quote) {
         List<Transaction> updated = new ArrayList<>(ledger.transactions());
         for (int i = 0; i < updated.size(); i++) {

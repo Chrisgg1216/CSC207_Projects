@@ -1,5 +1,6 @@
 package framework;
 
+import adapter.DeleteTransactionController;
 import adapter.TransactionController;
 import adapter.TransactionViewModel;
 import entity.TransactionType;
@@ -40,10 +41,12 @@ public class TransactionsPanel extends JPanel {
     private final JButton add = new JButton("Add transaction");
     private final JButton refresh = new JButton("Refresh list");
     private final JButton retry = new JButton("Retry conversion");
+    private final JButton undoDelete = new JButton("Undo delete");
+    private final TransactionHistory history;
     private Runnable reloadAction = this::refresh;
 
-    public TransactionsPanel(TransactionController controller, TransactionViewModel viewModel,
-                             Function<TransactionType, List<String>> categoryNames) {
+    public TransactionsPanel(TransactionController controller, DeleteTransactionController deletion,
+                             TransactionViewModel viewModel, Function<TransactionType, List<String>> categoryNames) {
         super(new BorderLayout(0, 14));
         this.controller = controller;
         this.viewModel = viewModel;
@@ -78,6 +81,8 @@ public class TransactionsPanel extends JPanel {
         formBody.add(actions, BorderLayout.SOUTH);
         JPanel form = LedgerStyle.stack(LedgerStyle.title("Transactions"), LedgerStyle.card(formBody));
         list.setCellRenderer(new LedgerStyle.RowRenderer());
+        history = new TransactionHistory(list, id -> runInBackground("Deleting transaction…",
+                () -> deletion.delete(id), () -> { }));
 
         refresh.addActionListener(event -> refreshManually());
         add.addActionListener(event -> {
@@ -119,9 +124,18 @@ public class TransactionsPanel extends JPanel {
         message.setOpaque(false);
         message.getAccessibleContext().setAccessibleName("Message");
 
+        LedgerStyle.button(undoDelete, false);
+        undoDelete.setVisible(false);
+        undoDelete.addActionListener(event -> runInBackground("Restoring transaction…",
+                deletion::undoDelete, () -> { }));
+        JPanel feedback = new JPanel(new BorderLayout(8, 0));
+        feedback.setOpaque(false);
+        feedback.add(message, BorderLayout.CENTER);
+        feedback.add(undoDelete, BorderLayout.LINE_END);
+
         add(form, BorderLayout.NORTH);
-        add(LedgerStyle.listCard("Transaction history", list), BorderLayout.CENTER);
-        add(message, BorderLayout.SOUTH);
+        add(LedgerStyle.listCard("Transaction history", history), BorderLayout.CENTER);
+        add(feedback, BorderLayout.SOUTH);
 
         viewModel.addPropertyChangeListener(event -> SwingUtilities.invokeLater(this::render));
         controller.refresh();
@@ -197,6 +211,8 @@ public class TransactionsPanel extends JPanel {
         note.setEditable(!busy);
         add.setEnabled(!busy);
         refresh.setEnabled(!busy);
+        history.setDeletionEnabled(!busy);
+        undoDelete.setEnabled(!busy);
         updateRetryButton();
     }
 
@@ -208,6 +224,7 @@ public class TransactionsPanel extends JPanel {
     private void render() {
         TransactionViewModel.Row selected = list.getSelectedValue();
         TransactionViewModel.State state = viewModel.getState();
+        history.hideDelete();
         listModel.clear();
         for (TransactionViewModel.Row row : state.rows()) {
             listModel.addElement(row);
@@ -221,6 +238,11 @@ public class TransactionsPanel extends JPanel {
         }
         updateRetryButton();
         message.setForeground(state.error() ? LedgerStyle.ERROR : LedgerStyle.MUTED);
-        message.setText((state.error() ? "Error: " : "") + state.message());
+        String text = state.message();
+        if (text.isEmpty() && state.canUndoDelete()) {
+            text = "The last deletion can still be undone.";
+        }
+        message.setText((state.error() ? "Error: " : "") + text);
+        undoDelete.setVisible(state.canUndoDelete());
     }
 }

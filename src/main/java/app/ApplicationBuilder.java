@@ -6,6 +6,7 @@ import adapter.BudgetViewModel;
 import adapter.CategoryController;
 import adapter.CategoryPresenter;
 import adapter.CategoryViewModel;
+import adapter.DeleteTransactionController;
 import adapter.ExportCsvController;
 import adapter.MonthlySummaryController;
 import adapter.MonthlySummaryPresenter;
@@ -27,6 +28,7 @@ import framework.TransactionSpendingDataAccess;
 import framework.TransactionsPanel;
 import usecase.add_transaction.AddTransactionInteractor;
 import usecase.check_budget.CheckBudgetInteractor;
+import usecase.delete_transaction.DeleteTransactionInteractor;
 import usecase.export_csv.ExportCsvInteractor;
 import usecase.manage_categories.CategoryManagementInteractor;
 import usecase.monthly_summary.MonthlySummaryInteractor;
@@ -104,7 +106,8 @@ public class ApplicationBuilder {
         TransactionPresenter presenter = new TransactionPresenter(viewModel);
         TransactionController controller = new TransactionController(new AddTransactionInteractor(
                 ledger, ledger, exchangeRates, presenter, Clock.systemDefaultZone(), spendingEvents));
-        TransactionsPanel panel = new TransactionsPanel(controller, viewModel, ledger::findAllNames);
+        var deletion = new DeleteTransactionController(new DeleteTransactionInteractor(ledger, presenter, spendingEvents));
+        TransactionsPanel panel = new TransactionsPanel(controller, deletion, viewModel, ledger::findAllNames);
         panel.setReloadAction(() -> {
             ledger.reload();
             panel.refresh();

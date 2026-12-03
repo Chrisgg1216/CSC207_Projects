@@ -95,14 +95,22 @@ final class LedgerStyle {
         return panel;
     }
 
-    static JPanel listCard(String caption, JList<?> list) {
+    static JScrollPane listScroll(JList<?> list) {
         JScrollPane scroll = new JScrollPane(list);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getViewport().setBackground(Color.WHITE);
+        return scroll;
+    }
+
+    static JPanel listCard(String caption, JList<?> list) {
+        return listCard(caption, listScroll(list));
+    }
+
+    static JPanel listCard(String caption, JComponent rows) {
         JPanel content = new JPanel(new BorderLayout(0, 10));
         content.setOpaque(false);
         content.add(label(caption, 15, INK), BorderLayout.NORTH);
-        content.add(scroll, BorderLayout.CENTER);
+        content.add(rows, BorderLayout.CENTER);
         JPanel card = card(content);
         card.setMinimumSize(new Dimension(130, 80));
         return card;

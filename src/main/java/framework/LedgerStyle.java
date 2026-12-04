@@ -20,7 +20,7 @@ final class LedgerStyle {
     static final Color ERROR = new Color(153, 54, 39);
     private static final Color STRIPE = new Color(247, 250, 246);
     private static final Color ROW_HOVER = new Color(233, 244, 236);
-    private static final Color SELECTION = new Color(213, 235, 222);
+    static final Color SELECTION = new Color(213, 235, 222);
     private static final DateTimeFormatter REFRESH_TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     private LedgerStyle() { }

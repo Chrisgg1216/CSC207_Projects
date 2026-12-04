@@ -1,6 +1,8 @@
 package framework;
 
 import entity.Budget;
+import entity.Category;
+import entity.Money;
 import usecase.port.BudgetDataAccess;
 
 import java.time.YearMonth;
@@ -8,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -23,17 +26,33 @@ public class InMemoryBudgetDataAccess implements BudgetDataAccess {
     }
 
     @Override
-    public void save(Budget budget) {
+    public synchronized void save(Budget budget) {
         budgets.put(key(budget.getCategory().getName(), budget.getMonth()), budget);
     }
 
     @Override
-    public Optional<Budget> find(String categoryName, YearMonth month) {
+    public synchronized boolean changeLimit(String categoryName, YearMonth month, Money expected, Money replacement) {
+        String key = key(categoryName, month);
+        Budget current = budgets.get(key);
+        if (!Objects.equals(current == null ? null : current.getLimit(), expected)) {
+            return false;
+        }
+        if (replacement == null) {
+            budgets.remove(key);
+        } else {
+            Category category = current == null ? new Category(categoryName) : current.getCategory();
+            budgets.put(key, new Budget(category, month, replacement));
+        }
+        return true;
+    }
+
+    @Override
+    public synchronized Optional<Budget> find(String categoryName, YearMonth month) {
         return Optional.ofNullable(budgets.get(key(categoryName, month)));
     }
 
     @Override
-    public List<Budget> findByMonth(YearMonth month) {
+    public synchronized List<Budget> findByMonth(YearMonth month) {
         List<Budget> result = new ArrayList<>();
         for (Budget b : budgets.values()) {
             if (b.getMonth().equals(month)) {

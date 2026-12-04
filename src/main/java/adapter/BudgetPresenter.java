@@ -6,9 +6,6 @@ import usecase.check_budget.CheckBudgetOutputData;
 import usecase.set_budget.SetBudgetOutputBoundary;
 import usecase.set_budget.SetBudgetOutputData;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
  * Turns use case output into text for the view.
  *
@@ -27,17 +24,17 @@ public class BudgetPresenter implements SetBudgetOutputBoundary, CheckBudgetOutp
     @Override
     public void prepareSuccessView(SetBudgetOutputData output) {
         String verb = output.isReplacedExisting() ? "updated" : "set";
+        viewModel.setUndoLabel(output.getUndoLabel());
         viewModel.setMessage("Budget " + verb + ": " + output.getCategoryName() + " "
                 + output.getMonth() + " limit " + output.getLimit() + ".", false);
     }
 
     @Override
     public void prepareSuccessView(CheckBudgetOutputData output) {
-        List<String> text = new ArrayList<>();
-        for (BudgetLine line : output.getLines()) {
-            text.add(formatLine(line));
-        }
-        viewModel.setLines(text);
+        viewModel.setRows(output.getLines().stream()
+                .map(line -> new BudgetRow(line.getCategoryName(), output.getMonth(), line.getLimit(),
+                        line.getStatus(), formatLine(line)))
+                .toList());
 
         StringBuilder message = new StringBuilder();
         if (output.getLines().isEmpty()) {
@@ -51,6 +48,12 @@ public class BudgetPresenter implements SetBudgetOutputBoundary, CheckBudgetOutp
                     .append(" spending transaction(s) are waiting for currency conversion and are not included.");
         }
         viewModel.setMessage(message.toString(), false);
+    }
+
+    @Override
+    public void prepareChangeView(String message, String undoLabel) {
+        viewModel.setUndoLabel(undoLabel);
+        viewModel.setMessage(message, false);
     }
 
     @Override

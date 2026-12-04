@@ -1,6 +1,7 @@
 package framework;
 
 import entity.Budget;
+import entity.Money;
 import entity.Category;
 import entity.ExchangeRate;
 import entity.Transaction;
@@ -145,6 +146,23 @@ public final class JsonLedgerStore implements TransactionDataAccess, BudgetDataA
         updated.removeIf(existing -> matchesBudget(existing, name, budget.getMonth()));
         updated.add(withCategory(budget, name));
         commit(new LedgerJson.Ledger(ledger.categories(), ledger.transactions(), updated));
+    }
+
+    @Override
+    public synchronized boolean changeLimit(String categoryName, YearMonth month, Money expected, Money replacement) {
+        Money current = find(categoryName, month).map(Budget::getLimit).orElse(null);
+        if (!Objects.equals(current, expected)) {
+            return false;
+        }
+        if (replacement != null) {
+            save(new Budget(new Category(categoryName), month, replacement));
+        } else {
+            List<Budget> updated = ledger.budgets().stream()
+                    .filter(budget -> !matchesBudget(budget, categoryName, month))
+                    .toList();
+            commit(new LedgerJson.Ledger(ledger.categories(), ledger.transactions(), updated));
+        }
+        return true;
     }
 
     @Override

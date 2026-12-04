@@ -4,7 +4,6 @@ import adapter.TransactionRow;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
-import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLayeredPane;
@@ -15,34 +14,27 @@ import javax.swing.KeyStroke;
 import javax.swing.ScrollPaneLayout;
 import javax.swing.SwingUtilities;
 import javax.swing.event.ListSelectionListener;
-import javax.swing.plaf.basic.BasicButtonUI;
-import java.awt.BasicStroke;
 import java.awt.Color;
-import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Graphics;
-import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
-import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.geom.Path2D;
 import java.util.List;
 import java.util.function.Consumer;
 
 /** Keeps the row action visible beside its transaction when the table scrolls. */
 final class TransactionHistory extends JLayeredPane {
     private static final int ACTION_WIDTH = 38;
-    private static final int BUTTON_SIZE = 26;
-    private static final Color DELETE_HOVER = new Color(250, 231, 228);
     private final TransactionHistoryTable table = new TransactionHistoryTable(true);
     private final JLabel empty = new JLabel("No transactions yet. Add your first income or spending record.");
     private final JScrollPane scroll;
-    private final JButton delete = new JButton(new TrashIcon());
+    private final JButton delete = new RowActionButton(
+            RowActionButton.Action.DELETE, "Delete transaction", "Delete hovered transaction");
     private final JComponent actions = new ActionColumn();
     private Point pointer;
     private int hoveredRow = -1;
@@ -62,27 +54,6 @@ final class TransactionHistory extends JLayeredPane {
         add(empty, PALETTE_LAYER);
         add(delete, PALETTE_LAYER);
 
-        delete.setUI(new BasicButtonUI() {
-            @Override
-            public void paint(Graphics graphics, JComponent component) {
-                if (delete.getModel().isRollover() || delete.getModel().isPressed()) {
-                    Graphics2D rounded = (Graphics2D) graphics.create();
-                    rounded.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    rounded.setColor(DELETE_HOVER);
-                    rounded.fillRoundRect(0, 0, component.getWidth(), component.getHeight(), 8, 8);
-                    rounded.dispose();
-                }
-                super.paint(graphics, component);
-            }
-        });
-        delete.setPreferredSize(new Dimension(BUTTON_SIZE, BUTTON_SIZE));
-        delete.setBorder(BorderFactory.createEmptyBorder());
-        delete.setContentAreaFilled(false);
-        delete.setRolloverEnabled(true);
-        delete.setFocusable(false);
-        delete.setVisible(false);
-        delete.setToolTipText("Delete transaction");
-        delete.getAccessibleContext().setAccessibleName("Delete hovered transaction");
         delete.addActionListener(event -> deleteRow(table.rowAt(hoveredRow), deleteTransaction));
 
         MouseAdapter hover = new MouseAdapter() {
@@ -252,34 +223,4 @@ final class TransactionHistory extends JLayeredPane {
         }
     }
 
-    private static final class TrashIcon implements Icon {
-        @Override
-        public void paintIcon(Component component, Graphics graphics, int x, int y) {
-            Graphics2D drawing = (Graphics2D) graphics.create();
-            drawing.translate(x, y);
-            drawing.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            drawing.setStroke(new BasicStroke(1.35f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            JButton button = (JButton) component;
-            drawing.setColor(button.getModel().isRollover() ? LedgerStyle.ERROR : LedgerStyle.MUTED);
-            drawing.drawLine(2, 4, 14, 4);
-            drawing.drawRoundRect(6, 1, 4, 3, 2, 2);
-            Path2D bin = new Path2D.Double();
-            bin.moveTo(4, 4);
-            bin.lineTo(5, 14);
-            bin.lineTo(11, 14);
-            bin.lineTo(12, 4);
-            drawing.draw(bin);
-            drawing.dispose();
-        }
-
-        @Override
-        public int getIconWidth() {
-            return 16;
-        }
-
-        @Override
-        public int getIconHeight() {
-            return 16;
-        }
-    }
 }

@@ -58,11 +58,17 @@ final class TestSupport {
 
     static class SetCapture implements SetBudgetOutputBoundary {
         SetBudgetOutputData success;
+        String undoLabel;
         String error;
 
         @Override
         public void prepareSuccessView(SetBudgetOutputData outputData) {
             success = outputData;
+        }
+
+        @Override
+        public void prepareChangeView(String message, String undoLabel) {
+            this.undoLabel = undoLabel;
         }
 
         @Override

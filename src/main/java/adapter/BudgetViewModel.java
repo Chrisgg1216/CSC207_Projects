@@ -15,12 +15,25 @@ public class BudgetViewModel {
 
     private final PropertyChangeSupport support = new PropertyChangeSupport(this);
 
-    private List<String> lines = List.of();
+    private List<BudgetRow> rows = List.of();
+    private String undoLabel = "";
     private String message = "";
     private boolean error;
 
     public List<String> getLines() {
-        return lines;
+        return rows.stream().map(BudgetRow::text).toList();
+    }
+
+    public List<BudgetRow> getRows() {
+        return rows;
+    }
+
+    public String getUndoLabel() {
+        return undoLabel;
+    }
+
+    public void setUndoLabel(String label) {
+        this.undoLabel = label;
     }
 
     public String getMessage() {
@@ -31,10 +44,10 @@ public class BudgetViewModel {
         return error;
     }
 
-    public void setLines(List<String> newLines) {
-        List<String> old = this.lines;
-        this.lines = List.copyOf(newLines);
-        support.firePropertyChange(LINES, old, this.lines);
+    public void setRows(List<BudgetRow> newRows) {
+        List<BudgetRow> old = rows;
+        rows = List.copyOf(newRows);
+        support.firePropertyChange(LINES, old, rows);
     }
 
     /** Always notifies listeners, even if the same text is shown twice in a row. */

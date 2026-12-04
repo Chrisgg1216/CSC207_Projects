@@ -5,11 +5,15 @@ import java.beans.PropertyChangeSupport;
 import java.util.List;
 
 public final class MonthlySummaryViewModel {
-    public record State(String heading, String totals, List<String> categoryLines,
-                        List<String> transactionLines, String message) { }
+    public record Totals(String income, String spending, String net) { }
+
+    public record CategoryRow(String name, String spending) { }
+
+    public record State(String heading, Totals totals, List<CategoryRow> categories,
+                        List<TransactionRow> transactions, String message) { }
 
     private final PropertyChangeSupport changes = new PropertyChangeSupport(this);
-    private State state = new State("", "", List.of(), List.of(), "");
+    private State state = new State("", null, List.of(), List.of(), "");
 
     public State getState() {
         return state;

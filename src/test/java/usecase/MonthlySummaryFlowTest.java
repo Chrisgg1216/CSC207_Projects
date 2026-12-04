@@ -3,6 +3,8 @@ package usecase;
 import adapter.MonthlySummaryController;
 import adapter.MonthlySummaryPresenter;
 import adapter.MonthlySummaryViewModel;
+import adapter.MonthlySummaryViewModel.CategoryRow;
+import adapter.MonthlySummaryViewModel.Totals;
 import entity.ExchangeRate;
 import entity.Money;
 import entity.Transaction;
@@ -41,10 +43,11 @@ class MonthlySummaryFlowTest {
         controller.showMonth(LocalDate.parse("2026-11-15"));
 
         var state = viewModel.getState();
-        assertEquals("Income: 100.00 CAD     Spending: 60.00 CAD     Net: 40.00 CAD", state.totals());
-        assertEquals(List.of("food  |  50.00 CAD", "Transport  |  10.00 CAD"), state.categoryLines());
-        assertEquals(4, state.transactionLines().size());
-        assertTrue(state.transactionLines().stream().anyMatch(line -> line.contains("20.00 USD (~30.00 CAD)")));
+        assertEquals(new Totals("100.00 CAD", "60.00 CAD", "40.00 CAD"), state.totals());
+        assertEquals(List.of(new CategoryRow("food", "50.00 CAD"), new CategoryRow("Transport", "10.00 CAD")), state.categories());
+        assertEquals(4, state.transactions().size());
+        assertTrue(state.transactions().stream().anyMatch(row -> row.amount().equals("20.00") && row.currency().equals("USD")
+                && row.quote().orElseThrow().cadAmount().equals("30.00")));
         assertEquals("", state.message());
     }
 
@@ -53,14 +56,14 @@ class MonthlySummaryFlowTest {
         save("pending", "2026-11-11", SPENDING, "Food", "75", "USD", null);
         save("posted", "2026-11-12", SPENDING, "Food", "15", "CAD", "1");
         controller.showMonth(LocalDate.parse("2026-11-01"));
-        assertEquals(List.of("Food  |  15.00 CAD"), viewModel.getState().categoryLines());
+        assertEquals(List.of(new CategoryRow("Food", "15.00 CAD")), viewModel.getState().categories());
         assertTrue(viewModel.getState().message().contains("Pending conversions excluded: 1"));
-        assertTrue(viewModel.getState().transactionLines().stream()
-                .anyMatch(line -> line.contains("75.00 USD (conversion pending)")));
+        assertTrue(viewModel.getState().transactions().stream()
+                .anyMatch(row -> row.amount().equals("75.00") && row.currency().equals("USD") && row.pending()));
 
         controller.showMonth(LocalDate.parse("2026-12-01"));
-        assertEquals("Income: 0.00 CAD     Spending: 0.00 CAD     Net: 0.00 CAD", viewModel.getState().totals());
-        assertTrue(viewModel.getState().transactionLines().isEmpty());
+        assertEquals(new Totals("0.00 CAD", "0.00 CAD", "0.00 CAD"), viewModel.getState().totals());
+        assertTrue(viewModel.getState().transactions().isEmpty());
         assertFalse(viewModel.getState().message().contains("Pending"));
         assertEquals("No transactions for this month.", viewModel.getState().message());
     }
@@ -72,15 +75,15 @@ class MonthlySummaryFlowTest {
 
         controller.show(new MonthlyTransactions.Query(YearMonth.of(2026, 5), null, null, true));
         assertEquals("2026", viewModel.getState().heading());
-        assertEquals("Income: 100.00 CAD     Spending: 15.00 CAD     Net: 85.00 CAD", viewModel.getState().totals());
+        assertEquals(new Totals("100.00 CAD", "15.00 CAD", "85.00 CAD"), viewModel.getState().totals());
         controller.showMonth(LocalDate.of(2026, 5, 1));
         assertEquals("No transactions for this month.", viewModel.getState().message());
-        assertTrue(viewModel.getState().transactionLines().isEmpty());
+        assertTrue(viewModel.getState().transactions().isEmpty());
 
         controller.show(new MonthlyTransactions.Query(YearMonth.of(2027, 5), null, null, true));
         assertEquals("2027", viewModel.getState().heading());
         assertEquals("No transactions for this year.", viewModel.getState().message());
-        assertEquals("Income: 0.00 CAD     Spending: 0.00 CAD     Net: 0.00 CAD", viewModel.getState().totals());
+        assertEquals(new Totals("0.00 CAD", "0.00 CAD", "0.00 CAD"), viewModel.getState().totals());
     }
 
     private void save(String id, String dateText, TransactionType type, String category,

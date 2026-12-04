@@ -24,21 +24,8 @@ public class TransactionPresenter implements AddTransactionOutputBoundary, Delet
         viewModel.update(rows(transactions), message, false, canUndoDelete);
     }
 
-    private List<TransactionViewModel.Row> rows(List<Transaction> transactions) {
-        return transactions.stream()
-                .map(item -> new TransactionViewModel.Row(item.id(), format(item), item.exchangeRate().isEmpty()))
-                .toList();
-    }
-
-    private String format(Transaction t) {
-        String conversion = t.exchangeRate().map(quote -> {
-            String source = quote.currency().equals("CAD") ? "" : "; " + quote.source();
-            return t.convertedMoney().orElseThrow() + " (reference; rate "
-                    + quote.cadPerUnit().toPlainString() + ", " + quote.observedDate() + source + ")";
-        })
-                .orElse("[PENDING CONVERSION]");
-        return t.date() + " | " + t.type() + " | " + t.categoryName() + " | "
-                + t.originalMoney() + " → " + conversion + (t.note().isEmpty() ? "" : " | " + t.note());
+    private List<TransactionRow> rows(List<Transaction> transactions) {
+        return transactions.stream().map(TransactionRow::from).toList();
     }
 
     @Override

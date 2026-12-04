@@ -2,19 +2,17 @@ package framework;
 
 import adapter.DeleteTransactionController;
 import adapter.TransactionController;
+import adapter.TransactionRow;
 import adapter.TransactionViewModel;
 import entity.TransactionType;
 import usecase.port.LedgerAccessException;
 
 import javax.swing.DefaultComboBoxModel;
-import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
-import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
-import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import java.awt.BorderLayout;
@@ -33,8 +31,6 @@ public class TransactionsPanel extends JPanel {
     private final JComboBox<String> category = new JComboBox<>();
     private final JComboBox<String> currency = new JComboBox<>(new String[] {"CAD", "USD", "CNY"});
     private final Function<TransactionType, List<String>> categoryNames;
-    private final DefaultListModel<TransactionViewModel.Row> listModel = new DefaultListModel<>();
-    private final JList<TransactionViewModel.Row> list = new JList<>(listModel);
     private final JTextField amount = new JTextField(8);
     private final JTextField note = new JTextField(20);
     private final JTextArea message = new JTextArea(2, 40);
@@ -80,8 +76,7 @@ public class TransactionsPanel extends JPanel {
         formBody.add(secondRow, BorderLayout.CENTER);
         formBody.add(actions, BorderLayout.SOUTH);
         JPanel form = LedgerStyle.stack(LedgerStyle.title("Transactions"), LedgerStyle.card(formBody));
-        list.setCellRenderer(new LedgerStyle.RowRenderer());
-        history = new TransactionHistory(list, id -> runInBackground("Deleting transaction…",
+        history = new TransactionHistory(id -> runInBackground("Deleting transaction…",
                 () -> deletion.delete(id), () -> { }));
 
         refresh.addActionListener(event -> refreshManually());
@@ -107,17 +102,13 @@ public class TransactionsPanel extends JPanel {
         retry.setEnabled(false);
         retry.setToolTipText("Select a pending transaction to retry its historical currency conversion.");
         retry.addActionListener(event -> {
-            TransactionViewModel.Row selected = list.getSelectedValue();
+            TransactionRow selected = history.selectedRow();
             if (selected != null && selected.pending()) {
                 runInBackground("Checking the historical rate for this transaction…",
                         () -> controller.retryConversion(selected.id()), () -> { });
             }
         });
-        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        list.addListSelectionListener(event -> updateRetryButton());
-
-        list.getAccessibleContext().setAccessibleName(
-                "Transactions with original amount, reference CAD amount and conversion status");
+        history.addSelectionListener(event -> updateRetryButton());
         message.setEditable(false);
         message.setLineWrap(true);
         message.setWrapStyleWord(true);
@@ -217,25 +208,13 @@ public class TransactionsPanel extends JPanel {
     }
 
     private void updateRetryButton() {
-        TransactionViewModel.Row selected = list.getSelectedValue();
+        TransactionRow selected = history.selectedRow();
         retry.setEnabled(add.isEnabled() && selected != null && selected.pending());
     }
 
     private void render() {
-        TransactionViewModel.Row selected = list.getSelectedValue();
         TransactionViewModel.State state = viewModel.getState();
-        history.hideDelete();
-        listModel.clear();
-        for (TransactionViewModel.Row row : state.rows()) {
-            listModel.addElement(row);
-            if (selected != null && row.id().equals(selected.id())) {
-                list.setSelectedIndex(listModel.size() - 1);
-            }
-        }
-        if (listModel.isEmpty()) {
-            listModel.addElement(new TransactionViewModel.Row("",
-                    "No transactions yet. Add your first income or spending record.", false));
-        }
+        history.setRows(state.rows());
         updateRetryButton();
         message.setForeground(state.error() ? LedgerStyle.ERROR : LedgerStyle.MUTED);
         String text = state.message();

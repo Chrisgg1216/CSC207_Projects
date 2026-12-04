@@ -3,9 +3,11 @@ package framework;
 import javax.swing.*;
 import javax.swing.border.Border;
 import javax.swing.plaf.basic.BasicButtonUI;
+import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.*;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.function.IntPredicate;
 
 /** Shared layout, type and colors for the four ledger screens. */
 final class LedgerStyle {
@@ -17,6 +19,7 @@ final class LedgerStyle {
     static final Color LINE = new Color(210, 221, 212);
     static final Color ERROR = new Color(153, 54, 39);
     private static final Color STRIPE = new Color(247, 250, 246);
+    private static final Color ROW_HOVER = new Color(233, 244, 236);
     private static final Color SELECTION = new Color(213, 235, 222);
     private static final DateTimeFormatter REFRESH_TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
 
@@ -95,8 +98,8 @@ final class LedgerStyle {
         return panel;
     }
 
-    static JScrollPane listScroll(JList<?> list) {
-        JScrollPane scroll = new JScrollPane(list);
+    static JScrollPane listScroll(JComponent view) {
+        JScrollPane scroll = new JScrollPane(view);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getViewport().setBackground(Color.WHITE);
         return scroll;
@@ -138,6 +141,54 @@ final class LedgerStyle {
         button.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(primary ? TEAL : LINE),
                 BorderFactory.createEmptyBorder(7, 12, 7, 12)));
+    }
+
+    static void table(JTable table, IntPredicate hovered) {
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setRowHeight(34);
+        table.setFont(table.getFont().deriveFont(Font.PLAIN));
+        table.setIntercellSpacing(new Dimension(0, 0));
+        table.setShowGrid(false);
+        table.setFillsViewportHeight(true);
+        table.setBackground(Color.WHITE);
+        table.getTableHeader().setReorderingAllowed(false);
+        table.getTableHeader().setResizingAllowed(false);
+        table.getTableHeader().setDefaultRenderer(new TableRenderer(true, hovered));
+        table.setDefaultRenderer(Object.class, new TableRenderer(false, hovered));
+    }
+
+    static Color tableRowColor(boolean selected, boolean hovered, int row) {
+        if (selected) {
+            return SELECTION;
+        }
+        return hovered ? ROW_HOVER : row % 2 == 0 ? Color.WHITE : STRIPE;
+    }
+
+    private static final class TableRenderer extends DefaultTableCellRenderer {
+        private final boolean header;
+        private final IntPredicate hovered;
+
+        TableRenderer(boolean header, IntPredicate hovered) {
+            this.header = header;
+            this.hovered = hovered;
+            setHorizontalAlignment(SwingConstants.LEFT);
+            putClientProperty("html.disable", true);
+        }
+
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
+                                                       boolean focused, int row, int column) {
+            super.getTableCellRendererComponent(table, value, selected, focused, row, column);
+            setForeground(header ? MUTED : INK);
+            setBackground(header ? CANVAS : tableRowColor(selected, hovered.test(row), row));
+            if (header) {
+                setFont(table.getTableHeader().getFont().deriveFont(Font.BOLD));
+            }
+            setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, 0, header ? 1 : 0, 0, LINE),
+                    BorderFactory.createEmptyBorder(header ? 7 : 0, 8, header ? 7 : 0, 8)));
+            return this;
+        }
     }
 
     static class RowRenderer extends DefaultListCellRenderer {

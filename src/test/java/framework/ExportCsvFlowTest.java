@@ -4,6 +4,8 @@ import adapter.ExportCsvController;
 import adapter.MonthlySummaryController;
 import adapter.MonthlySummaryPresenter;
 import adapter.MonthlySummaryViewModel;
+import adapter.MonthlySummaryViewModel.CategoryRow;
+import adapter.MonthlySummaryViewModel.Totals;
 import entity.ExchangeRate;
 import entity.Money;
 import entity.Transaction;
@@ -110,12 +112,12 @@ class ExportCsvFlowTest {
         summary.show(selection);
         var state = viewModel.getState();
         assertEquals("2026 (filtered results)", state.heading());
-        assertEquals("Income: 0.00 CAD     Spending: 13.80 CAD     Net: -13.80 CAD", state.totals());
-        assertEquals(List.of("Food  |  13.80 CAD"), state.categoryLines());
+        assertEquals(new Totals("0.00 CAD", "13.80 CAD", "-13.80 CAD"), state.totals());
+        assertEquals(List.of(new CategoryRow("Food", "13.80 CAD")), state.categories());
         assertTrue(state.message().contains("Pending conversions excluded: 1"));
-        assertEquals(2, state.transactionLines().size());
-        assertTrue(state.transactionLines().get(0).contains("December purchase"));
-        assertTrue(state.transactionLines().get(1).contains("January purchase"));
+        assertEquals(2, state.transactions().size());
+        assertEquals("December purchase", state.transactions().get(0).note());
+        assertEquals("January purchase", state.transactions().get(1).note());
 
         Path csv = temp.resolve("year.csv");
         export.export(selection, csv.toString());

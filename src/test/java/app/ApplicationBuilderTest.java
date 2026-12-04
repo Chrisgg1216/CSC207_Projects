@@ -292,8 +292,9 @@ class ApplicationBuilderTest {
         Transaction lunch = new Transaction("lunch", date, TransactionType.SPENDING, "Food",
                 new Money(new BigDecimal("20"), "USD"),
                 Optional.of(new ExchangeRate("USD", new BigDecimal("1.4"), date, "Test quote")), "Lunch");
+        LocalDate earlier = date.minusDays(1);
+        saveCad(ledger, earlier, TransactionType.SPENDING, "Rent", "7");
         ledger.save(lunch);
-        saveCad(ledger, date, TransactionType.SPENDING, "Rent", "7");
         List<Transaction> original = ledger.findAll();
         ledger.save(new Budget(new Category("Food"), YearMonth.from(date), new Money(new BigDecimal("100"), "CAD")));
         JTabbedPane[] screens = new JTabbedPane[1];
@@ -309,6 +310,8 @@ class ApplicationBuilderTest {
             JTable rows = first(transactions, JTable.class);
             rows.setRowSelectionInterval(1, 1);
             assertEquals("Date", rows.getColumnName(0));
+            assertEquals(date.toString(), rows.getValueAt(0, 0));
+            assertEquals(earlier.toString(), rows.getValueAt(1, 0));
             assertEquals("Category", rows.getColumnName(2));
             assertEquals("CAD estimate", rows.getColumnName(5));
             assertEquals("Food", rows.getValueAt(0, 2));
@@ -346,7 +349,7 @@ class ApplicationBuilderTest {
             delete.doClick();
         });
         assertTrue(deleted.await(5, TimeUnit.SECONDS), "Delete did not finish");
-        assertEquals(original.subList(1, 2), new JsonLedgerStore(file).findAll());
+        assertEquals(original.subList(0, 1), new JsonLedgerStore(file).findAll());
 
         var restored = new CountDownLatch(1);
         SwingUtilities.invokeAndWait(() -> {
@@ -365,7 +368,9 @@ class ApplicationBuilderTest {
         assertEquals(original, new JsonLedgerStore(file).findAll());
         SwingUtilities.invokeAndWait(() -> {
             Component transactions = screens[0].getComponentAt(0);
-            assertTrue(tableContains(first(transactions, JTable.class), "Lunch"));
+            JTable rows = first(transactions, JTable.class);
+            assertEquals(date.toString(), rows.getValueAt(0, 0));
+            assertEquals("Lunch", rows.getValueAt(0, 7));
             assertTrue(listContains(screens[0].getComponentAt(1), "Food: 28.00 of 100.00 CAD"));
             assertTrue(tableContains(matchingTransactions(screens[0].getComponentAt(2)), "Lunch"));
             assertEquals("Transaction restored.", byAccessibleName(transactions, JTextArea.class, "Message").getText());

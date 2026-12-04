@@ -5,6 +5,7 @@ import usecase.add_transaction.AddTransactionOutputBoundary;
 import usecase.add_transaction.AddTransactionOutputData;
 import usecase.delete_transaction.DeleteTransactionOutputBoundary;
 
+import java.util.Comparator;
 import java.util.List;
 
 public class TransactionPresenter implements AddTransactionOutputBoundary, DeleteTransactionOutputBoundary {
@@ -25,7 +26,10 @@ public class TransactionPresenter implements AddTransactionOutputBoundary, Delet
     }
 
     private List<TransactionRow> rows(List<Transaction> transactions) {
-        return transactions.stream().map(TransactionRow::from).toList();
+        return transactions.stream()
+                .sorted(Comparator.comparing(Transaction::date).reversed())
+                .map(TransactionRow::from)
+                .toList();
     }
 
     @Override

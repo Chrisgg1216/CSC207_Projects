@@ -75,6 +75,8 @@ public final class CategoriesPanel extends JPanel {
         });
         rename.setEnabled(false);
         delete.setEnabled(false);
+        rename.setToolTipText("Enter the new category name above, then rename the selected category.");
+        delete.setToolTipText("Delete the selected category if it has no transactions or budgets.");
         categories.addListSelectionListener(event -> {
             boolean selected = !categories.isSelectionEmpty();
             rename.setEnabled(selected);
@@ -86,13 +88,16 @@ public final class CategoriesPanel extends JPanel {
         LedgerStyle.button(delete, false);
         LedgerStyle.button(refresh, false);
         delete.setForeground(LedgerStyle.ERROR);
-        JPanel form = new JPanel(new BorderLayout(0, 12));
+        JPanel addAction = new JPanel(new BorderLayout());
+        addAction.setOpaque(false);
+        addAction.add(add, BorderLayout.SOUTH);
+        JPanel form = new JPanel(new BorderLayout(12, 0));
         form.setOpaque(false);
         form.add(LedgerStyle.fields(LedgerStyle.field("Category name", name),
-                LedgerStyle.field("New category type", type)), BorderLayout.NORTH);
-        form.add(LedgerStyle.row(add, rename, delete, refresh), BorderLayout.CENTER);
-        add(LedgerStyle.stack(LedgerStyle.title("Categories"), LedgerStyle.card(form)), BorderLayout.NORTH);
-        add(LedgerStyle.listCard("Saved categories", categories), BorderLayout.CENTER);
+                LedgerStyle.field("New category type", type)), BorderLayout.CENTER);
+        form.add(addAction, BorderLayout.LINE_END);
+        add(LedgerStyle.stack(LedgerStyle.title("Categories"), form), BorderLayout.NORTH);
+        add(LedgerStyle.listSection("Saved categories", categories, rename, delete, refresh), BorderLayout.CENTER);
         add(message, BorderLayout.SOUTH);
         viewModel.addStateListener(event -> render(viewModel.getState()));
         controller.refresh();

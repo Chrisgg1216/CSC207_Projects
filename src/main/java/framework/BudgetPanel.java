@@ -48,6 +48,7 @@ public class BudgetPanel extends JPanel {
 
         monthPicker.addChangeListener(this::refresh);
         limitField.getAccessibleContext().setAccessibleName("Monthly limit in " + controller.getBaseCurrency());
+        limitField.setHorizontalAlignment(JTextField.TRAILING);
 
         JButton setButton = new JButton("Set budget");
         setButton.addActionListener(e -> onSetBudget());
@@ -56,17 +57,20 @@ public class BudgetPanel extends JPanel {
 
         LedgerStyle.button(setButton, true);
         LedgerStyle.button(refreshButton, false);
-        JPanel inputs = new JPanel(new BorderLayout(12, 0));
-        inputs.setOpaque(false);
-        inputs.add(LedgerStyle.field("Month", monthPicker), BorderLayout.LINE_START);
-        inputs.add(LedgerStyle.fields(LedgerStyle.field("Category", categoryBox),
+        JPanel save = new JPanel(new BorderLayout());
+        save.setOpaque(false);
+        save.add(setButton, BorderLayout.SOUTH);
+        JPanel entry = new JPanel(new BorderLayout(12, 0));
+        entry.setOpaque(false);
+        entry.add(LedgerStyle.fields(LedgerStyle.field("Category", categoryBox),
                 LedgerStyle.field("Monthly limit (" + controller.getBaseCurrency() + ")", limitField)),
                 BorderLayout.CENTER);
+        entry.add(save, BorderLayout.LINE_END);
         JPanel form = new JPanel(new BorderLayout(0, 12));
         form.setOpaque(false);
-        form.add(inputs, BorderLayout.NORTH);
-        form.add(LedgerStyle.row(setButton, refreshButton), BorderLayout.CENTER);
-        JPanel top = LedgerStyle.stack(LedgerStyle.title("Monthly budgets"), LedgerStyle.card(form));
+        form.add(LedgerStyle.field("Month", monthPicker), BorderLayout.NORTH);
+        form.add(entry, BorderLayout.CENTER);
+        JPanel top = LedgerStyle.stack(LedgerStyle.title("Monthly budgets"), form);
 
         statusList.getAccessibleContext().setAccessibleName("Budget status for each category");
         statusList.setCellRenderer(new LedgerStyle.RowRenderer() {
@@ -90,7 +94,7 @@ public class BudgetPanel extends JPanel {
         messageArea.getAccessibleContext().setAccessibleName("Message");
 
         add(top, BorderLayout.NORTH);
-        add(LedgerStyle.listCard("Budget status by category", statusList), BorderLayout.CENTER);
+        add(LedgerStyle.listSection("Budget status by category", statusList, refreshButton), BorderLayout.CENTER);
         add(messageArea, BorderLayout.SOUTH);
 
         viewModel.addPropertyChangeListener(evt -> SwingUtilities.invokeLater(this::render));

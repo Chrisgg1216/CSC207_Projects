@@ -8,9 +8,10 @@ import usecase.monthly_summary.MonthlySummaryOutputData;
 
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 
 public final class MonthlySummaryPresenter implements MonthlySummaryOutputBoundary, ExportCsvOutputBoundary {
-    private static final DateTimeFormatter MONTH_FORMAT = DateTimeFormatter.ofPattern("MMMM uuuu");
+    private static final DateTimeFormatter MONTH_FORMAT = DateTimeFormatter.ofPattern("MMMM uuuu", Locale.ENGLISH);
     private final MonthlySummaryViewModel viewModel;
 
     public MonthlySummaryPresenter(MonthlySummaryViewModel viewModel) {

@@ -11,16 +11,17 @@ import java.util.function.IntPredicate;
 
 /** Shared layout, type and colors for the four ledger screens. */
 final class LedgerStyle {
-    static final Color CANVAS = new Color(248, 248, 243);
-    static final Color INK = new Color(30, 48, 43);
-    static final Color MUTED = new Color(79, 98, 88);
-    static final Color FOREST = new Color(23, 62, 52);
-    static final Color TEAL = new Color(26, 103, 80);
-    static final Color LINE = new Color(210, 221, 212);
-    static final Color ERROR = new Color(153, 54, 39);
-    private static final Color STRIPE = new Color(247, 250, 246);
-    private static final Color ROW_HOVER = new Color(233, 244, 236);
-    private static final Color SELECTION = new Color(213, 235, 222);
+    static final Color CANVAS = new Color(252, 251, 247);
+    static final Color INK = new Color(39, 42, 38);
+    static final Color MUTED = new Color(88, 93, 87);
+    static final Color TEAL = new Color(38, 87, 74);
+    static final Color LINE = new Color(208, 208, 196);
+    static final Color ERROR = new Color(151, 53, 41);
+    private static final Color CONTROL_EDGE = new Color(141, 145, 134);
+    private static final Color PRESSED = new Color(25, 63, 53);
+    private static final Color HOVER = new Color(237, 240, 232);
+    private static final Color STRIPE = new Color(247, 247, 241);
+    static final Color SELECTION = new Color(222, 234, 225);
     private static final DateTimeFormatter REFRESH_TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     private LedgerStyle() { }
@@ -32,7 +33,7 @@ final class LedgerStyle {
 
     static void page(JPanel panel) {
         panel.setBackground(CANVAS);
-        panel.setBorder(BorderFactory.createEmptyBorder(22, 24, 18, 24));
+        panel.setBorder(BorderFactory.createEmptyBorder(20, 24, 12, 24));
     }
 
     static JPanel stack(JComponent... items) {
@@ -47,11 +48,16 @@ final class LedgerStyle {
     }
 
     static JPanel row(JComponent... items) {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 0));
-        panel.setOpaque(false);
+        Box buttons = Box.createHorizontalBox();
         for (JComponent item : items) {
-            panel.add(item);
+            if (buttons.getComponentCount() > 0) {
+                buttons.add(Box.createHorizontalStrut(8));
+            }
+            buttons.add(item);
         }
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setOpaque(false);
+        panel.add(buttons, BorderLayout.LINE_START);
         return panel;
     }
 
@@ -67,7 +73,8 @@ final class LedgerStyle {
     static JPanel field(String caption, JComponent input) {
         JPanel panel = new JPanel(new BorderLayout(0, 5));
         panel.setOpaque(false);
-        JLabel label = label(caption, 13, MUTED);
+        JLabel label = label(caption, 12, MUTED);
+        label.setFont(label.getFont().deriveFont(Font.PLAIN));
         label.setLabelFor(input);
         panel.add(label, BorderLayout.NORTH);
         panel.add(input, BorderLayout.CENTER);
@@ -83,44 +90,61 @@ final class LedgerStyle {
 
     static JLabel title(String caption) {
         JLabel title = new JLabel(caption);
-        title.setFont(new Font(Font.SERIF, Font.PLAIN, 34));
+        title.setFont(new Font(Font.SERIF, Font.BOLD, 30));
         title.setForeground(INK);
         title.setBorder(BorderFactory.createEmptyBorder(0, 0, 14, 0));
         return title;
     }
 
-    static JPanel card(JComponent body) {
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setBackground(Color.WHITE);
-        panel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE),
-                BorderFactory.createEmptyBorder(13, 15, 13, 15)));
-        panel.add(body);
-        return panel;
-    }
-
     static JScrollPane listScroll(JComponent view) {
+        view.setBackground(CANVAS);
+        view.setForeground(INK);
         JScrollPane scroll = new JScrollPane(view);
         scroll.setBorder(BorderFactory.createEmptyBorder());
-        scroll.getViewport().setBackground(Color.WHITE);
+        scroll.getViewport().setBackground(CANVAS);
         return scroll;
     }
 
-    static JPanel listCard(String caption, JList<?> list) {
-        return listCard(caption, listScroll(list));
+    static JPanel listSection(String caption, JComponent view, JButton... actions) {
+        return section(caption, view, listScroll(view), actions);
     }
 
-    static JPanel listCard(String caption, JComponent rows) {
-        JPanel content = new JPanel(new BorderLayout(0, 10));
+    static JPanel section(String caption, JComponent labelTarget, JComponent body, JButton... actions) {
+        JPanel header = new JPanel(new BorderLayout(8, 0));
+        header.setOpaque(false);
+        header.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, LINE),
+                BorderFactory.createEmptyBorder(0, 0, 6, 0)));
+        JLabel title = label(caption, 15, INK);
+        title.setLabelFor(labelTarget);
+        header.add(title, BorderLayout.CENTER);
+        if (actions.length > 0) {
+            header.add(row(actions), BorderLayout.LINE_END);
+        }
+        JPanel content = new JPanel(new BorderLayout());
         content.setOpaque(false);
-        content.add(label(caption, 15, INK), BorderLayout.NORTH);
-        content.add(rows, BorderLayout.CENTER);
-        JPanel card = card(content);
-        card.setMinimumSize(new Dimension(130, 80));
-        return card;
+        content.add(header, BorderLayout.NORTH);
+        content.add(body, BorderLayout.CENTER);
+        content.setMinimumSize(new Dimension(130, 80));
+        return content;
     }
 
     static void button(JButton button, boolean primary) {
         button.setUI(new BasicButtonUI() {
+            @Override
+            public void update(Graphics g, JComponent component) {
+                AbstractButton b = (AbstractButton) component;
+                Color fill = b.getBackground();
+                if (!b.isEnabled()) {
+                    fill = CANVAS;
+                } else if (b.getModel().isRollover()) {
+                    fill = primary ? PRESSED : HOVER;
+                }
+                g.setColor(fill);
+                g.fillRect(0, 0, b.getWidth(), b.getHeight());
+                paint(g, component);
+            }
+
             @Override
             protected void paintFocus(Graphics g, AbstractButton b, Rectangle view, Rectangle text, Rectangle icon) {
                 g.setColor(primary ? Color.WHITE : TEAL);
@@ -129,18 +153,25 @@ final class LedgerStyle {
 
             @Override
             protected void paintButtonPressed(Graphics g, AbstractButton b) {
-                g.setColor(primary ? FOREST : SELECTION);
+                g.setColor(primary ? PRESSED : SELECTION);
                 g.fillRect(1, 1, b.getWidth() - 2, b.getHeight() - 2);
             }
         });
         button.setOpaque(true);
-        button.setRolloverEnabled(false);
-        button.setBackground(primary ? TEAL : Color.WHITE);
+        button.setRolloverEnabled(true);
+        button.setBackground(primary ? TEAL : CANVAS);
         button.setForeground(primary ? Color.WHITE : INK);
-        button.setFont(button.getFont().deriveFont(Font.BOLD, 13f));
+        button.setFont(button.getFont().deriveFont(primary ? Font.BOLD : Font.PLAIN, 13f));
         button.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(primary ? TEAL : LINE),
-                BorderFactory.createEmptyBorder(7, 12, 7, 12)));
+                BorderFactory.createLineBorder(primary ? TEAL : CONTROL_EDGE),
+                BorderFactory.createEmptyBorder(6, 10, 6, 10)));
+    }
+
+    static void pickerButton(JButton button) {
+        button(button, false);
+        Dimension size = new Dimension(28, 26);
+        button.setPreferredSize(size);
+        button.setBorder(BorderFactory.createLineBorder(CONTROL_EDGE));
     }
 
     static void table(JTable table, IntPredicate hovered) {
@@ -150,7 +181,7 @@ final class LedgerStyle {
         table.setIntercellSpacing(new Dimension(0, 0));
         table.setShowGrid(false);
         table.setFillsViewportHeight(true);
-        table.setBackground(Color.WHITE);
+        table.setBackground(CANVAS);
         table.getTableHeader().setReorderingAllowed(false);
         table.getTableHeader().setResizingAllowed(false);
         table.getTableHeader().setDefaultRenderer(new TableRenderer(true, hovered));
@@ -161,7 +192,7 @@ final class LedgerStyle {
         if (selected) {
             return SELECTION;
         }
-        return hovered ? ROW_HOVER : row % 2 == 0 ? Color.WHITE : STRIPE;
+        return hovered ? HOVER : row % 2 == 0 ? CANVAS : STRIPE;
     }
 
     private static final class TableRenderer extends DefaultTableCellRenderer {
@@ -192,15 +223,19 @@ final class LedgerStyle {
     }
 
     static class RowRenderer extends DefaultListCellRenderer {
+        RowRenderer() {
+            putClientProperty("html.disable", true);
+        }
+
         @Override
         public Component getListCellRendererComponent(JList<?> list, Object value, int index,
                                                      boolean selected, boolean focused) {
             super.getListCellRendererComponent(list, value, index, selected, focused);
             setForeground(INK);
-            Color background = index % 2 == 0 ? Color.WHITE : STRIPE;
-            setBackground(selected ? SELECTION : background);
-            Border outline = BorderFactory.createLineBorder(focused ? TEAL : getBackground());
-            setBorder(BorderFactory.createCompoundBorder(outline, BorderFactory.createEmptyBorder(8, 8, 8, 8)));
+            setBackground(selected ? SELECTION : CANVAS);
+            Border outline = focused ? BorderFactory.createLineBorder(TEAL)
+                    : BorderFactory.createMatteBorder(0, 0, 1, 0, LINE);
+            setBorder(BorderFactory.createCompoundBorder(outline, BorderFactory.createEmptyBorder(7, 6, 7, 6)));
             return this;
         }
     }

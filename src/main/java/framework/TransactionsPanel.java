@@ -55,6 +55,7 @@ public class TransactionsPanel extends JPanel {
         updateCategories();
         category.getAccessibleContext().setAccessibleName("Transaction category");
         amount.getAccessibleContext().setAccessibleName("Original amount");
+        amount.setHorizontalAlignment(JTextField.TRAILING);
         currency.setSelectedItem("CAD");
         currency.getAccessibleContext().setAccessibleName("Original currency");
         note.getAccessibleContext().setAccessibleName("Transaction note, optional");
@@ -67,15 +68,20 @@ public class TransactionsPanel extends JPanel {
         inputs.add(LedgerStyle.field("Date", date), BorderLayout.LINE_START);
         inputs.add(LedgerStyle.fields(LedgerStyle.field("Type", type), LedgerStyle.field("Category", category)),
                 BorderLayout.CENTER);
-        JPanel actions = LedgerStyle.row(add, refresh, retry);
-        JPanel secondRow = LedgerStyle.fields(LedgerStyle.field("Amount", amount), LedgerStyle.field("Currency", currency),
-                LedgerStyle.field("Note (optional)", note));
+        JPanel amounts = new JPanel(new BorderLayout(8, 0));
+        amounts.setOpaque(false);
+        amounts.add(LedgerStyle.field("Amount", amount), BorderLayout.CENTER);
+        amounts.add(LedgerStyle.field("Currency", currency), BorderLayout.LINE_END);
+        JPanel secondRow = new JPanel(new BorderLayout(12, 0));
+        secondRow.setOpaque(false);
+        secondRow.add(amounts, BorderLayout.LINE_START);
+        secondRow.add(LedgerStyle.field("Note (optional)", note), BorderLayout.CENTER);
         JPanel formBody = new JPanel(new BorderLayout(0, 12));
         formBody.setOpaque(false);
         formBody.add(inputs, BorderLayout.NORTH);
         formBody.add(secondRow, BorderLayout.CENTER);
-        formBody.add(actions, BorderLayout.SOUTH);
-        JPanel form = LedgerStyle.stack(LedgerStyle.title("Transactions"), LedgerStyle.card(formBody));
+        formBody.add(LedgerStyle.row(add), BorderLayout.SOUTH);
+        JPanel form = LedgerStyle.stack(LedgerStyle.title("Transactions"), formBody);
         history = new TransactionHistory(id -> runInBackground("Deleting transaction…",
                 () -> deletion.delete(id), () -> { }));
 
@@ -125,7 +131,7 @@ public class TransactionsPanel extends JPanel {
         feedback.add(undoDelete, BorderLayout.LINE_END);
 
         add(form, BorderLayout.NORTH);
-        add(LedgerStyle.listCard("Transaction history", history), BorderLayout.CENTER);
+        add(LedgerStyle.section("Transaction history", history, history, retry, refresh), BorderLayout.CENTER);
         add(feedback, BorderLayout.SOUTH);
 
         viewModel.addPropertyChangeListener(event -> SwingUtilities.invokeLater(this::render));

@@ -4,7 +4,6 @@ import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JPanel;
 import java.awt.FlowLayout;
-import java.awt.Insets;
 import java.time.Month;
 import java.time.Year;
 import java.time.YearMonth;
@@ -72,7 +71,7 @@ final class MonthPicker extends JPanel {
     private void configureArrow(JButton button, String name, int step) {
         button.getAccessibleContext().setAccessibleName(name);
         button.setToolTipText(step < 0 ? "Previous period" : "Next period");
-        button.setMargin(new Insets(1, 5, 1, 5));
+        LedgerStyle.pickerButton(button);
         button.addActionListener(event -> select(wholeYear ? selected.plusYears(step)
                 : selected.plusMonths(step), wholeYear));
     }

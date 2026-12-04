@@ -24,7 +24,7 @@ final class CalendarDatePicker extends JPanel {
         super(new BorderLayout(2, 0));
         setOpaque(false);
         date = DateSpinners.create(accessibleName);
-        open.setMargin(new Insets(1, 4, 1, 4));
+        LedgerStyle.pickerButton(open);
         open.getAccessibleContext().setAccessibleName("Open calendar");
         open.setToolTipText("Choose a date from the calendar");
         open.addActionListener(event -> openCalendar());
@@ -74,13 +74,17 @@ final class CalendarDatePicker extends JPanel {
             super(new BorderLayout(0, 8));
             this.selected = selected;
             this.choose = choose;
-            setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+            setBackground(LedgerStyle.CANVAS);
+            setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+            days.setOpaque(false);
             month.setMonth(YearMonth.from(selected));
             month.addChangeListener(this::renderDays);
             add(month, BorderLayout.NORTH);
             add(days, BorderLayout.CENTER);
             JPanel footer = new JPanel(new FlowLayout(FlowLayout.TRAILING, 0, 0));
+            footer.setOpaque(false);
             JButton today = new JButton("Today");
+            LedgerStyle.button(today, false);
             today.addActionListener(event -> choose.accept(LocalDate.now()));
             footer.add(today);
             add(footer, BorderLayout.SOUTH);
@@ -92,7 +96,9 @@ final class CalendarDatePicker extends JPanel {
             DayOfWeek firstWeekday = WeekFields.of(Locale.getDefault()).getFirstDayOfWeek();
             for (int column = 0; column < 7; column++) {
                 String name = firstWeekday.plus(column).getDisplayName(TextStyle.SHORT, Locale.ENGLISH);
-                days.add(new JLabel(name, SwingConstants.CENTER));
+                JLabel weekday = LedgerStyle.label(name, 12, LedgerStyle.MUTED);
+                weekday.setHorizontalAlignment(SwingConstants.CENTER);
+                days.add(weekday);
             }
             YearMonth shown = month.getMonth();
             int offset = Math.floorMod(shown.atDay(1).getDayOfWeek().getValue() - firstWeekday.getValue(), 7);
@@ -103,11 +109,14 @@ final class CalendarDatePicker extends JPanel {
                 } else {
                     LocalDate value = shown.atDay(day);
                     JButton button = new JButton(Integer.toString(day));
-                    button.setMargin(new Insets(4, 5, 4, 5));
+                    boolean isSelected = value.equals(selected);
+                    LedgerStyle.button(button, isSelected);
+                    button.setPreferredSize(new Dimension(36, 30));
+                    button.setBorder(BorderFactory.createEmptyBorder(2, 3, 2, 3));
                     button.getAccessibleContext().setAccessibleName(value.toString());
-                    if (value.equals(selected)) {
-                        button.setFont(button.getFont().deriveFont(Font.BOLD));
-                        button.setBorder(BorderFactory.createLineBorder(LedgerStyle.TEAL, 2));
+                    if (isSelected) {
+                        button.getAccessibleContext().setAccessibleDescription("Selected date");
+                        button.setBorder(BorderFactory.createLineBorder(LedgerStyle.INK));
                     }
                     button.addActionListener(event -> choose.accept(value));
                     bindArrow(button, KeyEvent.VK_LEFT, value, -1);

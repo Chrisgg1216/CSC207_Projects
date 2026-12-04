@@ -127,8 +127,7 @@ class ApplicationBuilderTest {
             assertTrue(listContains(budget, "Cafés: 20.00 of 30.00 CAD"));
             Component summary = tabs.getComponentAt(2);
             assertTrue(summaryCategoryTotal(summary, "Cafés", "20.00 CAD"));
-            assertTrue(components(summary).filter(JLabel.class::isInstance).map(JLabel.class::cast)
-                    .anyMatch(label -> label.getText().contains("Spending: 20.00 CAD")));
+            assertEquals("20.00 CAD", statementAmount(summary, "Spending"));
         });
     }
 
@@ -210,8 +209,7 @@ class ApplicationBuilderTest {
             assertFalse(tableContains(matchingTransactions(summary), "Salary"));
             assertFalse(tableContains(matchingTransactions(summary), "Rent"));
             assertFalse(tableContains(matchingTransactions(summary), "40.00"));
-            assertTrue(components(summary).filter(JLabel.class::isInstance).map(JLabel.class::cast)
-                    .anyMatch(label -> label.getText().contains("Spending: 20.00 CAD")));
+            assertEquals("20.00 CAD", statementAmount(summary, "Spending"));
             selectChoice(categoryBox(summary, "Summary transaction type"), "Income");
         });
         SwingUtilities.invokeAndWait(() -> {
@@ -301,6 +299,7 @@ class ApplicationBuilderTest {
         SwingUtilities.invokeAndWait(() -> {
             screens[0] = new ApplicationBuilder(file).buildTabs();
             screens[0].setSize(1120, 700);
+            selectChoice(categoryBox(screens[0].getComponentAt(2), "Summary category"), "Food");
         });
         var deleted = new CountDownLatch(1);
         SwingUtilities.invokeAndWait(() -> {
@@ -355,6 +354,7 @@ class ApplicationBuilderTest {
             assertTrue(tableContains(first(transactions, JTable.class), "Rent"));
             assertTrue(listContains(screens[0].getComponentAt(1), "Food: 0.00 of 100.00 CAD"));
             assertFalse(tableContains(matchingTransactions(screens[0].getComponentAt(2)), "Lunch"));
+            assertEquals("0.00 CAD", statementAmount(screens[0].getComponentAt(2), "Spending"));
             assertEquals("Transaction deleted.", byAccessibleName(transactions, JTextArea.class, "Message").getText());
             JButton undo = button(transactions, "Undo delete");
             assertTrue(undo.isVisible());
@@ -370,6 +370,7 @@ class ApplicationBuilderTest {
             assertTrue(tableContains(matchingTransactions(screens[0].getComponentAt(2)), "Lunch"));
             assertEquals("Transaction restored.", byAccessibleName(transactions, JTextArea.class, "Message").getText());
             assertFalse(button(transactions, "Undo delete").isVisible());
+            assertEquals("28.00 CAD", statementAmount(screens[0].getComponentAt(2), "Spending"));
         });
     }
 
@@ -504,6 +505,13 @@ class ApplicationBuilderTest {
         int index = java.util.stream.IntStream.range(0, box.getItemCount())
                 .filter(i -> label.equals(box.getItemAt(i).toString())).findFirst().orElseThrow();
         box.setSelectedIndex(index);
+    }
+
+    private static String statementAmount(Component panel, String caption) {
+        return components(panel).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                .filter(label -> caption.equals(label.getText())).map(JLabel::getLabelFor)
+                .filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                .map(JLabel::getText).findFirst().orElseThrow();
     }
 
     private static boolean comboContains(JComboBox<?> box, String value) {

@@ -19,11 +19,13 @@ import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.awt.GridLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,7 +44,7 @@ public final class MonthlySummaryPanel extends JPanel {
             new TypeChoice("Spending", TransactionType.SPENDING)
     });
     private final JComboBox<CategoryChoice> category = new JComboBox<>();
-    private final JLabel heading = LedgerStyle.label(" ", 19, LedgerStyle.INK);
+    private final JLabel heading = LedgerStyle.label(" ", 17, LedgerStyle.INK);
     private final JLabel income = LedgerStyle.label(" ", 15, LedgerStyle.INK);
     private final JLabel spending = LedgerStyle.label(" ", 15, LedgerStyle.INK);
     private final JLabel net = LedgerStyle.label(" ", 15, LedgerStyle.INK);
@@ -98,12 +100,16 @@ public final class MonthlySummaryPanel extends JPanel {
         exportButton.addActionListener(event -> chooseExportDestination(exportController));
         LedgerStyle.button(refreshButton, false);
         LedgerStyle.button(exportButton, true);
-        JPanel form = new JPanel(new BorderLayout(12, 8));
-        form.setOpaque(false);
-        form.add(LedgerStyle.field("Period", period), BorderLayout.LINE_START);
-        form.add(LedgerStyle.fields(LedgerStyle.field("Type", type), LedgerStyle.field("Category", category)),
+        JPanel filters = new JPanel(new BorderLayout(12, 0));
+        filters.setOpaque(false);
+        filters.add(LedgerStyle.field("Period", period), BorderLayout.LINE_START);
+        filters.add(LedgerStyle.fields(LedgerStyle.field("Type", type), LedgerStyle.field("Category", category)),
                 BorderLayout.CENTER);
-        form.add(LedgerStyle.row(refreshButton, exportButton), BorderLayout.SOUTH);
+
+        JPanel toolbar = new JPanel(new BorderLayout());
+        toolbar.setOpaque(false);
+        toolbar.add(LedgerStyle.title("Summary"), BorderLayout.LINE_START);
+        toolbar.add(LedgerStyle.row(refreshButton), BorderLayout.LINE_END);
 
         message.setEditable(false);
         message.setLineWrap(true);
@@ -112,15 +118,9 @@ public final class MonthlySummaryPanel extends JPanel {
         message.getAccessibleContext().setAccessibleName("Message");
 
         message.setForeground(LedgerStyle.MUTED);
-        heading.setBorder(BorderFactory.createEmptyBorder(12, 0, 4, 0));
-        JPanel totals = new JPanel(new GridLayout(1, 3, 12, 0));
-        totals.setOpaque(false);
-        totals.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
-        totals.add(income);
-        totals.add(spending);
-        totals.add(net);
-        JPanel top = LedgerStyle.stack(LedgerStyle.title("Spending summary"), LedgerStyle.card(form),
-                heading, totals, message);
+        message.setRows(1);
+        message.setBorder(BorderFactory.createEmptyBorder(6, 0, 0, 0));
+        JPanel top = LedgerStyle.stack(toolbar, filters, message);
         actionResult.getAccessibleContext().setAccessibleName("Summary action status");
 
         categories.getAccessibleContext().setAccessibleName("Spending by category");
@@ -133,12 +133,17 @@ public final class MonthlySummaryPanel extends JPanel {
         transactions.setPreferredScrollableViewportSize(new Dimension(570, 100));
         categoryResults = tableResults(categories, "No converted spending");
         transactionResults = tableResults(transactions, "No transactions to show");
-        JPanel categoryCard = LedgerStyle.listCard("Spending by category", categoryResults);
-        categoryCard.setMinimumSize(new Dimension(241, 80));
-        JSplitPane groups = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
-                categoryCard, LedgerStyle.listCard("Transactions", transactionResults));
+
+        JPanel breakdown = new JPanel(new GridLayout(1, 2, 24, 0));
+        breakdown.setOpaque(false);
+        breakdown.add(statement());
+        breakdown.add(LedgerStyle.section("Spending by category", categories, categoryResults));
+        JSplitPane groups = new JSplitPane(JSplitPane.VERTICAL_SPLIT, breakdown,
+                LedgerStyle.section("Transactions", transactions, transactionResults, exportButton));
         groups.setBorder(BorderFactory.createEmptyBorder());
-        groups.setResizeWeight(0.22);
+        groups.setOpaque(false);
+        groups.setDividerSize(5);
+        groups.setResizeWeight(0.25);
 
         add(top, BorderLayout.NORTH);
         add(groups, BorderLayout.CENTER);
@@ -148,6 +153,42 @@ public final class MonthlySummaryPanel extends JPanel {
                 SwingUtilities.invokeLater(() -> render(viewModel.getState())));
         viewModel.addExportListener(event -> showAction((String) event.getNewValue(), false));
         refresh();
+    }
+
+    private JPanel statement() {
+        JPanel totalLines = new JPanel(new GridLayout(3, 1, 0, 4));
+        totalLines.setOpaque(false);
+        totalLines.add(totalLine("Income", income));
+        totalLines.add(totalLine("Spending", spending));
+        JPanel netLine = totalLine("Net", net);
+        net.setFont(net.getFont().deriveFont(Font.BOLD, 17f));
+        netLine.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, LedgerStyle.LINE),
+                BorderFactory.createEmptyBorder(3, 0, 0, 0)));
+        totalLines.add(netLine);
+        JPanel figures = new JPanel(new BorderLayout());
+        figures.setOpaque(false);
+        figures.add(totalLines, BorderLayout.NORTH);
+        JScrollPane scroll = new JScrollPane(figures);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getViewport().setBackground(LedgerStyle.CANVAS);
+        scroll.getAccessibleContext().setAccessibleName("Income, spending and net for the selected period");
+        JPanel statement = new JPanel(new BorderLayout(0, 8));
+        statement.setOpaque(false);
+        statement.add(heading, BorderLayout.NORTH);
+        statement.add(scroll, BorderLayout.CENTER);
+        return statement;
+    }
+
+    private static JPanel totalLine(String caption, JLabel amount) {
+        JPanel line = new JPanel(new BorderLayout(12, 0));
+        line.setOpaque(false);
+        JLabel label = LedgerStyle.label(caption, 15, LedgerStyle.MUTED);
+        label.setLabelFor(amount);
+        amount.setHorizontalAlignment(SwingConstants.TRAILING);
+        line.add(label, BorderLayout.LINE_START);
+        line.add(amount, BorderLayout.LINE_END);
+        return line;
     }
 
     private void chooseExportDestination(ExportCsvController exportController) {
@@ -213,6 +254,7 @@ public final class MonthlySummaryPanel extends JPanel {
     private void showAction(String text, boolean error) {
         actionResult.setForeground(error ? LedgerStyle.ERROR : LedgerStyle.MUTED);
         actionResult.setText(text);
+        actionResult.setToolTipText(text.isBlank() ? null : text);
     }
 
     private TransactionType selectedType() {
@@ -246,9 +288,9 @@ public final class MonthlySummaryPanel extends JPanel {
     private void render(MonthlySummaryViewModel.State state) {
         heading.setText(state.heading().isEmpty() ? " " : state.heading());
         var totals = state.totals();
-        income.setText(totals == null ? " " : "Income: " + totals.income());
-        spending.setText(totals == null ? " " : "Spending: " + totals.spending());
-        net.setText(totals == null ? " " : "Net: " + totals.net());
+        income.setText(totals == null ? " " : totals.income());
+        spending.setText(totals == null ? " " : totals.spending());
+        net.setText(totals == null ? " " : totals.net());
         message.setText(state.message());
         message.setVisible(!state.message().isEmpty());
 

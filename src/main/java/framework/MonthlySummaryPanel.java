@@ -9,18 +9,22 @@ import usecase.port.LedgerAccessException;
 
 import javax.swing.BorderFactory;
 import javax.swing.DefaultComboBoxModel;
-import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
-import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
+import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Dimension;
+import java.awt.GridLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.YearMonth;
@@ -39,13 +43,21 @@ public final class MonthlySummaryPanel extends JPanel {
     });
     private final JComboBox<CategoryChoice> category = new JComboBox<>();
     private final JLabel heading = LedgerStyle.label(" ", 19, LedgerStyle.INK);
-    private final JLabel totals = LedgerStyle.label(" ", 15, LedgerStyle.INK);
+    private final JLabel income = LedgerStyle.label(" ", 15, LedgerStyle.INK);
+    private final JLabel spending = LedgerStyle.label(" ", 15, LedgerStyle.INK);
+    private final JLabel net = LedgerStyle.label(" ", 15, LedgerStyle.INK);
     private final JLabel actionResult = new JLabel(" ");
     private final JTextArea message = new JTextArea(2, 40);
-    private final DefaultListModel<String> categoryModel = new DefaultListModel<>();
-    private final DefaultListModel<String> transactionModel = new DefaultListModel<>();
-    private final JList<String> categories = new JList<>(categoryModel);
-    private final JList<String> transactions = new JList<>(transactionModel);
+    private final DefaultTableModel categoryModel = new DefaultTableModel(new String[] {"Category", "Spending"}, 0) {
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return false;
+        }
+    };
+    private final JTable categories = new JTable(categoryModel);
+    private final TransactionHistoryTable transactions = new TransactionHistoryTable(false);
+    private final JPanel categoryResults;
+    private final JPanel transactionResults;
     private final MonthlySummaryController controller;
     private final Supplier<List<String>> categoryNames;
     private final Runnable reload;
@@ -101,18 +113,32 @@ public final class MonthlySummaryPanel extends JPanel {
 
         message.setForeground(LedgerStyle.MUTED);
         heading.setBorder(BorderFactory.createEmptyBorder(12, 0, 4, 0));
+        JPanel totals = new JPanel(new GridLayout(1, 3, 12, 0));
+        totals.setOpaque(false);
+        totals.setBorder(BorderFactory.createEmptyBorder(0, 0, 4, 0));
+        totals.add(income);
+        totals.add(spending);
+        totals.add(net);
         JPanel top = LedgerStyle.stack(LedgerStyle.title("Spending summary"), LedgerStyle.card(form),
                 heading, totals, message);
         actionResult.getAccessibleContext().setAccessibleName("Summary action status");
 
         categories.getAccessibleContext().setAccessibleName("Spending by category");
-        transactions.getAccessibleContext().setAccessibleName("Matching transactions");
-        categories.setCellRenderer(new LedgerStyle.RowRenderer());
-        transactions.setCellRenderer(new LedgerStyle.RowRenderer());
-        JSplitPane groups = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, LedgerStyle.listCard("Spending by category", categories),
-                LedgerStyle.listCard("Transactions", transactions));
+        LedgerStyle.table(categories, row -> false);
+        categories.getColumnModel().getColumn(0).setMinWidth(109);
+        categories.getColumnModel().getColumn(0).setPreferredWidth(115);
+        categories.getColumnModel().getColumn(1).setMinWidth(92);
+        categories.getColumnModel().getColumn(1).setPreferredWidth(95);
+        categories.setPreferredScrollableViewportSize(new Dimension(210, 100));
+        transactions.setPreferredScrollableViewportSize(new Dimension(570, 100));
+        categoryResults = tableResults(categories, "No converted spending");
+        transactionResults = tableResults(transactions, "No transactions to show");
+        JPanel categoryCard = LedgerStyle.listCard("Spending by category", categoryResults);
+        categoryCard.setMinimumSize(new Dimension(241, 80));
+        JSplitPane groups = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
+                categoryCard, LedgerStyle.listCard("Transactions", transactionResults));
         groups.setBorder(BorderFactory.createEmptyBorder());
-        groups.setResizeWeight(0.32);
+        groups.setResizeWeight(0.22);
 
         add(top, BorderLayout.NORTH);
         add(groups, BorderLayout.CENTER);
@@ -199,20 +225,37 @@ public final class MonthlySummaryPanel extends JPanel {
         return selected == null ? null : selected.name();
     }
 
+    private static JPanel tableResults(JTable table, String emptyMessage) {
+        JScrollPane scroll = LedgerStyle.listScroll(table);
+        scroll.setColumnHeaderView(table.getTableHeader());
+        JLabel empty = LedgerStyle.label(emptyMessage, 13, LedgerStyle.MUTED);
+        empty.setVerticalAlignment(JLabel.TOP);
+        empty.setBorder(BorderFactory.createEmptyBorder(8, 8, 0, 0));
+        JPanel body = new JPanel(new CardLayout());
+        body.setOpaque(false);
+        body.add(scroll, "table");
+        body.add(empty, "empty");
+        showResults(body, false);
+        return body;
+    }
+
+    private static void showResults(JPanel body, boolean hasRows) {
+        ((CardLayout) body.getLayout()).show(body, hasRows ? "table" : "empty");
+    }
+
     private void render(MonthlySummaryViewModel.State state) {
         heading.setText(state.heading().isEmpty() ? " " : state.heading());
-        totals.setText(state.totals().isEmpty() ? " " : state.totals());
+        var totals = state.totals();
+        income.setText(totals == null ? " " : "Income: " + totals.income());
+        spending.setText(totals == null ? " " : "Spending: " + totals.spending());
+        net.setText(totals == null ? " " : "Net: " + totals.net());
         message.setText(state.message());
         message.setVisible(!state.message().isEmpty());
-        categoryModel.clear();
-        state.categoryLines().forEach(categoryModel::addElement);
-        if (categoryModel.isEmpty()) {
-            categoryModel.addElement("No converted spending");
-        }
-        transactionModel.clear();
-        state.transactionLines().forEach(transactionModel::addElement);
-        if (transactionModel.isEmpty()) {
-            transactionModel.addElement("No transactions to show");
-        }
+
+        categoryModel.setRowCount(0);
+        state.categories().forEach(row -> categoryModel.addRow(new String[] {row.name(), row.spending()}));
+        transactions.setRows(state.transactions());
+        showResults(categoryResults, !state.categories().isEmpty());
+        showResults(transactionResults, !state.transactions().isEmpty());
     }
 }

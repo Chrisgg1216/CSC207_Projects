@@ -49,6 +49,8 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
   amount, the CAD reference estimate, the quote date and source for foreign currency, the note
   and the pending-conversion status. Select a pending transaction and click **Retry conversion**
   to look up its original date again. A successful retry updates that record and the spending totals.
+  Hover over a row to reveal **Delete**, or select the row and press Delete. **Undo delete** next to
+  the status message restores the most recently deleted transaction during the current session.
 - **Exchange rates:** Bank of Canada Valet historical quotes, using the quote on or before the
   transaction date. If no quote can be found, the transaction is saved as **PENDING CONVERSION** and
   is excluded from totals instead of being counted as zero.
@@ -74,7 +76,7 @@ To check the live exchange-rate call separately from the unit tests, run `app.Ex
   filters. The UTF-8 file includes original and CAD amounts, and the quote date. Rows waiting for conversion
   have a blank CAD amount and a `PENDING` status.
 
-Not implemented yet: editing or deleting transactions, changing the base currency (it is CAD),
+Not implemented yet: editing transactions, changing the base currency (it is CAD),
 importing CSV.
 
 ## User stories
@@ -226,7 +228,7 @@ No test needs the internet.
 ## Known limitations
 
 - Base currency is CAD only; supported transaction currencies are CAD, USD and CNY.
-- Transactions cannot be edited or deleted.
+- Transactions cannot be edited.
 - There is no CSV import.
 - Single-user, single-machine storage; no sync.
 - Exchange rates are daily reference rates, not the rate a card issuer actually applied.

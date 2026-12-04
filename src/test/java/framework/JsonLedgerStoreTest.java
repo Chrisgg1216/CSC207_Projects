@@ -95,6 +95,28 @@ class JsonLedgerStoreTest {
     }
 
     @Test
+    void undoAfterRefreshingAStaleLedgerPreservesOtherWindowsChanges() {
+        Path file = temp.resolve("ledger.json");
+        var first = new JsonLedgerStore(file);
+        Transaction pending = transaction("one", "Food", Optional.empty());
+        first.save(pending);
+
+        var second = new JsonLedgerStore(file);
+        var deleted = first.delete(pending.id()).orElseThrow();
+        Transaction other = transaction("two", "Rent", Optional.empty());
+        assertThrows(LedgerAccessException.class, () -> second.save(other));
+        second.reload();
+        second.save(other);
+
+        assertThrows(LedgerAccessException.class, () -> first.restore(deleted));
+        assertEquals(List.of(other), new JsonLedgerStore(file).findAll());
+        first.reload();
+        first.restore(deleted);
+        assertEquals(List.of(pending, other), new JsonLedgerStore(file).findAll());
+        assertThrows(LedgerAccessException.class, () -> first.restore(deleted));
+    }
+
+    @Test
     void reloadSeesAnotherWindowsChangesAndAllowsNewSaves() {
         Path file = temp.resolve("ledger.json");
         var viewer = new JsonLedgerStore(file);
@@ -174,6 +196,8 @@ class JsonLedgerStoreTest {
         assertEquals("Food", oldRows.get(0).categoryName());
         assertEquals(TransactionType.INCOME, oldRows.get(0).type());
         assertTrue(store.find("Food", MONTH).isPresent());
+        var deleted = store.delete(oldRows.get(0).id()).orElseThrow();
+        store.restore(deleted);
 
         assertThrows(LedgerAccessException.class, () -> store.save(new Transaction(
                 "new-food-income", DATE, TransactionType.INCOME, "Food", money("40", "CAD"),

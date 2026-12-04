@@ -1,8 +1,10 @@
 package app;
 
+import adapter.DeleteTransactionController;
 import adapter.TransactionController;
 import adapter.TransactionPresenter;
 import adapter.TransactionViewModel;
+import entity.Budget;
 import entity.Category;
 import entity.ExchangeRate;
 import entity.Money;
@@ -14,6 +16,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import usecase.add_transaction.AddTransactionInteractor;
+import usecase.delete_transaction.DeleteTransactionInteractor;
+import usecase.port.SpendingChangeNotifier;
 
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -21,17 +25,23 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JSpinner;
 import javax.swing.JTabbedPane;
+import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Rectangle;
+import java.awt.event.MouseEvent;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -116,7 +126,7 @@ class ApplicationBuilderTest {
             Component budget = tabs.getComponentAt(1);
             assertTrue(listContains(budget, "Cafés: 20.00 of 30.00 CAD"));
             Component summary = tabs.getComponentAt(2);
-            assertTrue(listContains(summary, "Cafés  |  20.00 CAD"));
+            assertTrue(summaryCategoryTotal(summary, "Cafés", "20.00 CAD"));
             assertTrue(components(summary).filter(JLabel.class::isInstance).map(JLabel.class::cast)
                     .anyMatch(label -> label.getText().contains("Spending: 20.00 CAD")));
         });
@@ -176,31 +186,39 @@ class ApplicationBuilderTest {
         });
         SwingUtilities.invokeAndWait(() -> {
             Component summary = screens[0].getSelectedComponent();
-            assertTrue(listContains(summary, "Salary"));
-            assertTrue(listContains(summary, "Rent"));
+            assertTrue(tableContains(matchingTransactions(summary), "Salary"));
+            assertTrue(tableContains(matchingTransactions(summary), "Rent"));
             selectChoice(categoryBox(summary, "Summary transaction type"), "Income");
         });
         SwingUtilities.invokeAndWait(() -> {
             Component summary = screens[0].getSelectedComponent();
-            assertTrue(listContains(summary, "Salary"));
-            assertFalse(listContains(summary, "Food"));
+            assertTrue(tableContains(matchingTransactions(summary), "Salary"));
+            assertFalse(tableContains(matchingTransactions(summary), "Food"));
             selectChoice(categoryBox(summary, "Summary transaction type"), "Spending");
             selectChoice(categoryBox(summary, "Summary category"), "Food");
         });
         SwingUtilities.invokeAndWait(() -> {
             Component summary = screens[0].getSelectedComponent();
-            assertTrue(listContains(summary, "Food  |  20.00 CAD"));
-            assertFalse(listContains(summary, "Salary"));
-            assertFalse(listContains(summary, "Rent"));
-            assertFalse(listContains(summary, "40.00 CAD"));
+            assertTrue(summaryCategoryTotal(summary, "Food", "20.00 CAD"));
+            JTable matches = matchingTransactions(summary);
+            assertEquals("Category", matches.getColumnName(2));
+            assertEquals("CAD estimate", matches.getColumnName(5));
+            assertEquals("Food", matches.getValueAt(0, 2));
+            assertEquals("20.00", matches.getValueAt(0, 5));
+            var cell = (JLabel) matches.prepareRenderer(matches.getCellRenderer(0, 5), 0, 5);
+            assertEquals(SwingConstants.LEFT, cell.getHorizontalAlignment());
+            assertFalse(tableContains(matchingTransactions(summary), "Salary"));
+            assertFalse(tableContains(matchingTransactions(summary), "Rent"));
+            assertFalse(tableContains(matchingTransactions(summary), "40.00"));
             assertTrue(components(summary).filter(JLabel.class::isInstance).map(JLabel.class::cast)
                     .anyMatch(label -> label.getText().contains("Spending: 20.00 CAD")));
             selectChoice(categoryBox(summary, "Summary transaction type"), "Income");
         });
         SwingUtilities.invokeAndWait(() -> {
             Component summary = screens[0].getSelectedComponent();
-            assertTrue(listContains(summary, "No transactions to show"));
-            assertFalse(listContains(summary, "Salary"));
+            assertTrue(components(summary).filter(JLabel.class::isInstance).map(JLabel.class::cast)
+                    .anyMatch(label -> label.isVisible() && "No transactions to show".equals(label.getText())));
+            assertFalse(tableContains(matchingTransactions(summary), "Salary"));
         });
     }
 
@@ -217,6 +235,7 @@ class ApplicationBuilderTest {
         try {
             SwingUtilities.invokeAndWait(() -> {
                 var viewModel = new TransactionViewModel();
+                var presenter = new TransactionPresenter(viewModel);
                 var controller = new TransactionController(new AddTransactionInteractor(ledger, ledger, (currency, date) -> {
                     rateRequested.countDown();
                     try {
@@ -226,8 +245,10 @@ class ApplicationBuilderTest {
                         throw new AssertionError(ex);
                     }
                     return Optional.of(new ExchangeRate(currency, new BigDecimal("1.4"), date, "Test quote"));
-                }, new TransactionPresenter(viewModel), Clock.systemDefaultZone()));
-                panels[0] = new TransactionsPanel(controller, viewModel, ledger::findAllNames);
+                }, presenter, Clock.systemDefaultZone()));
+                var deletion = new DeleteTransactionController(new DeleteTransactionInteractor(
+                        ledger, presenter, SpendingChangeNotifier.NONE));
+                panels[0] = new TransactionsPanel(controller, deletion, viewModel, ledger::findAllNames);
                 var panel = panels[0];
                 dateText(panel, "Transaction date").setText(typedDate.toString());
                 categoryBox(panel, "Transaction category").setSelectedItem("Food");
@@ -261,6 +282,112 @@ class ApplicationBuilderTest {
         assertEquals(typedDate, entries.get(0).date());
         assertEquals(typedDate, entries.get(0).exchangeRate().orElseThrow().observedDate());
         assertEquals("Lunch", entries.get(0).note());
+    }
+
+    @Test
+    void hoveredTransactionCanBeDeletedAndRestoredAcrossAllScreens() throws Exception {
+        Path file = temp.resolve("ledger.json");
+        LocalDate date = LocalDate.now();
+        JsonLedgerStore ledger = new JsonLedgerStore(file);
+        Transaction lunch = new Transaction("lunch", date, TransactionType.SPENDING, "Food",
+                new Money(new BigDecimal("20"), "USD"),
+                Optional.of(new ExchangeRate("USD", new BigDecimal("1.4"), date, "Test quote")), "Lunch");
+        ledger.save(lunch);
+        saveCad(ledger, date, TransactionType.SPENDING, "Rent", "7");
+        List<Transaction> original = ledger.findAll();
+        ledger.save(new Budget(new Category("Food"), YearMonth.from(date), new Money(new BigDecimal("100"), "CAD")));
+        JTabbedPane[] screens = new JTabbedPane[1];
+
+        SwingUtilities.invokeAndWait(() -> {
+            screens[0] = new ApplicationBuilder(file).buildTabs();
+            screens[0].setSize(1120, 700);
+        });
+        var deleted = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> {
+            Component transactions = screens[0].getComponentAt(0);
+            layoutTree(screens[0]);
+            JTable rows = first(transactions, JTable.class);
+            rows.setRowSelectionInterval(1, 1);
+            assertEquals("Date", rows.getColumnName(0));
+            assertEquals("Category", rows.getColumnName(2));
+            assertEquals("CAD estimate", rows.getColumnName(5));
+            assertEquals("Food", rows.getValueAt(0, 2));
+            assertEquals("20.00", rows.getValueAt(0, 3));
+            assertEquals("USD", rows.getValueAt(0, 4));
+            assertEquals("28.00", rows.getValueAt(0, 5));
+            assertEquals("Lunch", rows.getValueAt(0, 7));
+            Rectangle rate = rows.getCellRect(0, 6, true);
+            assertTrue(rows.getToolTipText(new MouseEvent(rows, MouseEvent.MOUSE_MOVED, 0, 0,
+                    rate.x + 4, rate.y + 4, 0, false)).contains("Test quote"));
+            for (int column = 0; column < rows.getColumnCount(); column++) {
+                assertEquals(rows.getTableHeader().getHeaderRect(column).x, rows.getCellRect(0, column, true).x);
+                assertEquals(rows.getTableHeader().getHeaderRect(column).width, rows.getCellRect(1, column, true).width);
+                var cell = (JLabel) rows.prepareRenderer(rows.getCellRenderer(0, column), 0, column);
+                var header = (JLabel) rows.getTableHeader().getDefaultRenderer()
+                        .getTableCellRendererComponent(rows, rows.getColumnName(column), false, false, -1, column);
+                assertEquals(SwingConstants.LEFT, cell.getHorizontalAlignment());
+                assertEquals(cell.getHorizontalAlignment(), header.getHorizontalAlignment());
+            }
+            JButton delete = byAccessibleName(transactions, JButton.class, "Delete hovered transaction");
+            assertTrue(delete.getIcon() != null);
+            assertFalse(delete.isVisible());
+            Rectangle row = rows.getCellRect(0, 0, true);
+            rows.dispatchEvent(new MouseEvent(rows, MouseEvent.MOUSE_MOVED, 0, 0,
+                    row.x + 10, row.y + row.height / 2, 0, false));
+            assertTrue(delete.isVisible());
+            Rectangle buttonInTable = SwingUtilities.convertRectangle(delete.getParent(), delete.getBounds(), rows);
+            assertTrue(buttonInTable.x >= rows.getVisibleRect().x + rows.getVisibleRect().width);
+            assertTrue(buttonInTable.y >= row.y && buttonInTable.y + buttonInTable.height <= row.y + row.height);
+            rows.dispatchEvent(new MouseEvent(rows, MouseEvent.MOUSE_EXITED, 0, 0,
+                    buttonInTable.x + 1, buttonInTable.y + 1, 0, false));
+            assertTrue(delete.isVisible(), "Crossing from the row onto Delete must keep it visible");
+
+            watchTransactionOperation(transactions, deleted);
+            delete.doClick();
+        });
+        assertTrue(deleted.await(5, TimeUnit.SECONDS), "Delete did not finish");
+        assertEquals(original.subList(1, 2), new JsonLedgerStore(file).findAll());
+
+        var restored = new CountDownLatch(1);
+        SwingUtilities.invokeAndWait(() -> {
+            Component transactions = screens[0].getComponentAt(0);
+            assertFalse(tableContains(first(transactions, JTable.class), "Lunch"));
+            assertTrue(tableContains(first(transactions, JTable.class), "Rent"));
+            assertTrue(listContains(screens[0].getComponentAt(1), "Food: 0.00 of 100.00 CAD"));
+            assertFalse(tableContains(matchingTransactions(screens[0].getComponentAt(2)), "Lunch"));
+            assertEquals("Transaction deleted.", byAccessibleName(transactions, JTextArea.class, "Message").getText());
+            JButton undo = button(transactions, "Undo delete");
+            assertTrue(undo.isVisible());
+            watchTransactionOperation(transactions, restored);
+            undo.doClick();
+        });
+        assertTrue(restored.await(5, TimeUnit.SECONDS), "Undo did not finish");
+        assertEquals(original, new JsonLedgerStore(file).findAll());
+        SwingUtilities.invokeAndWait(() -> {
+            Component transactions = screens[0].getComponentAt(0);
+            assertTrue(tableContains(first(transactions, JTable.class), "Lunch"));
+            assertTrue(listContains(screens[0].getComponentAt(1), "Food: 28.00 of 100.00 CAD"));
+            assertTrue(tableContains(matchingTransactions(screens[0].getComponentAt(2)), "Lunch"));
+            assertEquals("Transaction restored.", byAccessibleName(transactions, JTextArea.class, "Message").getText());
+            assertFalse(button(transactions, "Undo delete").isVisible());
+        });
+    }
+
+    private static void layoutTree(Container parent) {
+        parent.doLayout();
+        for (Component child : parent.getComponents()) {
+            if (child instanceof Container nested) {
+                layoutTree(nested);
+            }
+        }
+    }
+
+    private static void watchTransactionOperation(Component transactions, CountDownLatch finished) {
+        button(transactions, "Add transaction").addPropertyChangeListener("enabled", event -> {
+            if (Boolean.TRUE.equals(event.getNewValue())) {
+                finished.countDown();
+            }
+        });
     }
 
     @Test
@@ -307,8 +434,8 @@ class ApplicationBuilderTest {
         SwingUtilities.invokeAndWait(() -> click(tabs[0].getSelectedComponent(), "Refresh summary"));
         SwingUtilities.invokeAndWait(() -> {
             Component summary = tabs[0].getSelectedComponent();
-            assertTrue(listContains(summary, "Food  |  35.00 CAD"));
-            assertFalse(listContains(summary, "Rent"));
+            assertTrue(summaryCategoryTotal(summary, "Food", "35.00 CAD"));
+            assertFalse(tableContains(matchingTransactions(summary), "Rent"));
             assertTrue(byAccessibleName(summary, JLabel.class, "Summary action status").getText().contains("Refreshed"));
         });
         Files.writeString(file, "{broken");
@@ -316,7 +443,7 @@ class ApplicationBuilderTest {
             Component summary = tabs[0].getSelectedComponent();
             click(summary, "Refresh summary");
             assertTrue(byAccessibleName(summary, JLabel.class, "Summary action status").getText().contains("Could not refresh"));
-            assertTrue(listContains(summary, "Food  |  35.00 CAD"));
+            assertTrue(summaryCategoryTotal(summary, "Food", "35.00 CAD"));
         });
     }
 
@@ -348,7 +475,7 @@ class ApplicationBuilderTest {
                 tabs[0].setSelectedIndex(2);
                 Component summary = tabs[0].getSelectedComponent();
                 selectChoice(categoryBox(summary, "Summary category"), "Food");
-                assertFalse(listContains(summary, "28.00 CAD"));
+                assertFalse(summaryCategoryTotal(summary, "Food", "28.00 CAD"));
             });
         } finally {
             releaseQuote.countDown();
@@ -356,7 +483,7 @@ class ApplicationBuilderTest {
         assertTrue(saved.await(5, TimeUnit.SECONDS));
         SwingUtilities.invokeAndWait(() -> {
             Component summary = tabs[0].getSelectedComponent();
-            assertTrue(listContains(summary, "Food  |  28.00 CAD"));
+            assertTrue(summaryCategoryTotal(summary, "Food", "28.00 CAD"));
             assertEquals("Food", categoryBox(summary, "Summary category").getSelectedItem().toString());
         });
     }
@@ -382,6 +509,31 @@ class ApplicationBuilderTest {
     private static boolean comboContains(JComboBox<?> box, String value) {
         return java.util.stream.IntStream.range(0, box.getItemCount())
                 .mapToObj(box::getItemAt).anyMatch(value::equals);
+    }
+
+    private static JTable matchingTransactions(Component summary) {
+        return byAccessibleName(summary, JTable.class, "Matching transactions");
+    }
+
+    private static boolean summaryCategoryTotal(Component summary, String category, String total) {
+        JTable table = byAccessibleName(summary, JTable.class, "Spending by category");
+        for (int row = 0; row < table.getRowCount(); row++) {
+            if (category.equals(table.getValueAt(row, 0)) && total.equals(table.getValueAt(row, 1))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean tableContains(JTable table, String text) {
+        for (int row = 0; row < table.getRowCount(); row++) {
+            for (int column = 0; column < table.getColumnCount(); column++) {
+                if (table.getValueAt(row, column).toString().contains(text)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean listContains(Component panel, String text) {

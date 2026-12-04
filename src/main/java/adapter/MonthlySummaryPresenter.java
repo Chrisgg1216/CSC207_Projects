@@ -1,6 +1,7 @@
 package adapter;
 
-import entity.Transaction;
+import adapter.MonthlySummaryViewModel.CategoryRow;
+import adapter.MonthlySummaryViewModel.Totals;
 import usecase.export_csv.ExportCsvOutputBoundary;
 import usecase.monthly_summary.MonthlySummaryOutputBoundary;
 import usecase.monthly_summary.MonthlySummaryOutputData;
@@ -18,15 +19,12 @@ public final class MonthlySummaryPresenter implements MonthlySummaryOutputBounda
 
     @Override
     public void prepareSuccessView(MonthlySummaryOutputData summary) {
-        String totals = "Income: " + summary.income()
-                + "     Spending: " + summary.spending()
-                + "     Net: " + summary.income().subtract(summary.spending());
-        List<String> categories = summary.categoryTotals().stream()
-                .map(category -> category.category() + "  |  " + category.spending())
+        Totals totals = new Totals(summary.income().toString(), summary.spending().toString(),
+                summary.income().subtract(summary.spending()).toString());
+        var categories = summary.categoryTotals().stream()
+                .map(category -> new CategoryRow(category.category(), category.spending().toString()))
                 .toList();
-        List<String> transactions = summary.transactions().stream()
-                .map(MonthlySummaryPresenter::formatTransaction)
-                .toList();
+        var transactions = summary.transactions().stream().map(TransactionRow::from).toList();
         String message = "";
         if (summary.pendingConversions() > 0) {
             message = "Totals are partial. Pending conversions excluded: " + summary.pendingConversions() + ".";
@@ -46,19 +44,8 @@ public final class MonthlySummaryPresenter implements MonthlySummaryOutputBounda
         viewModel.showExportResult(message);
     }
 
-    private static String formatTransaction(Transaction transaction) {
-        String amount = transaction.convertedMoney()
-                .map(converted -> transaction.originalMoney().getCurrency().equals(converted.getCurrency())
-                        ? converted.toString()
-                        : transaction.originalMoney() + " (~" + converted + ")")
-                .orElseGet(() -> transaction.originalMoney() + " (conversion pending)");
-        return transaction.date() + "  |  " + transaction.type() + "  |  "
-                + transaction.categoryName() + "  |  " + amount
-                + (transaction.note().isEmpty() ? "" : "  |  " + transaction.note());
-    }
-
     @Override
     public void prepareFailView(String message) {
-        viewModel.setState(new MonthlySummaryViewModel.State("Monthly summary", "", List.of(), List.of(), message));
+        viewModel.setState(new MonthlySummaryViewModel.State("Monthly summary", null, List.of(), List.of(), message));
     }
 }

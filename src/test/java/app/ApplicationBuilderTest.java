@@ -373,6 +373,86 @@ class ApplicationBuilderTest {
         });
     }
 
+    @Test
+    void hoveredBudgetCanBeEditedDeletedAndRestored() throws Exception {
+        Path file = temp.resolve("ledger.json");
+        YearMonth month = YearMonth.now();
+        JsonLedgerStore ledger = new JsonLedgerStore(file);
+        ledger.save(new Budget(new Category("Food"), month, new Money(new BigDecimal("100"), "CAD")));
+        ledger.save(new Budget(new Category("Rent"), month, new Money(new BigDecimal("600"), "CAD")));
+        saveCad(ledger, month.atDay(1), TransactionType.SPENDING, "Food", "25");
+
+        JTabbedPane[] tabs = new JTabbedPane[1];
+        SwingUtilities.invokeAndWait(() -> {
+            tabs[0] = new ApplicationBuilder(file).buildTabs();
+            tabs[0].setSize(1120, 700);
+            tabs[0].setSelectedIndex(1);
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            layoutTree(tabs[0]);
+            Component budget = tabs[0].getComponentAt(1);
+            JList<?> list = first(budget, JList.class);
+            list.setSelectedIndex(1);
+            JButton edit = byAccessibleName(budget, JButton.class, "Edit hovered budget");
+            JButton delete = byAccessibleName(budget, JButton.class, "Delete hovered budget");
+            assertFalse(edit.isVisible());
+            assertFalse(delete.isVisible());
+            hoverBudget(list, 0);
+            assertTrue(edit.isVisible());
+            assertTrue(delete.isVisible());
+            assertTrue(edit.getX() < delete.getX());
+            Rectangle firstRow = list.getCellBounds(0, 0);
+            Rectangle editBounds = SwingUtilities.convertRectangle(edit.getParent(), edit.getBounds(), list);
+            assertTrue(firstRow.contains(editBounds));
+            list.dispatchEvent(new MouseEvent(list, MouseEvent.MOUSE_EXITED, 0, 0,
+                    editBounds.x + 1, editBounds.y + 1, 0, false));
+            assertTrue(edit.isVisible());
+            edit.doClick();
+            assertFalse(delete.isVisible());
+            JTextField limit = field(budget, "Edited monthly limit");
+            assertEquals("100.00", limit.getText());
+            limit.setText("0");
+            click(budget, "Save changes");
+            assertTrue(button(budget, "Save changes").getParent().getParent().isVisible());
+            limit.setText("20");
+            click(budget, "Save changes");
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            Component budget = tabs[0].getComponentAt(1);
+            assertTrue(listContains(budget, "[OVER] Food: 25.00 of 20.00 CAD"));
+            assertTrue(listContains(budget, "Rent: 0.00 of 600.00 CAD"));
+            assertTrue(button(budget, "Undo edit").isVisible());
+            click(budget, "Undo edit");
+        });
+        SwingUtilities.invokeAndWait(() -> {
+            Component budget = tabs[0].getComponentAt(1);
+            assertTrue(listContains(budget, "[OK] Food: 25.00 of 100.00 CAD"));
+            layoutTree(tabs[0]);
+            JList<?> list = first(budget, JList.class);
+            list.setSelectedIndex(0);
+            hoverBudget(list, 1);
+            byAccessibleName(budget, JButton.class, "Delete hovered budget").doClick();
+        });
+        assertTrue(new JsonLedgerStore(file).find("Rent", month).isEmpty());
+        SwingUtilities.invokeAndWait(() -> {
+            Component budget = tabs[0].getComponentAt(1);
+            assertFalse(listContains(budget, "Rent:"));
+            assertTrue(listContains(budget, "Food:"));
+            assertTrue(button(budget, "Undo delete").isVisible());
+            click(budget, "Undo delete");
+        });
+        JsonLedgerStore reopened = new JsonLedgerStore(file);
+        assertEquals(new Money(new BigDecimal("600"), "CAD"), reopened.find("Rent", month).orElseThrow().getLimit());
+        assertEquals(new Money(new BigDecimal("100"), "CAD"), reopened.find("Food", month).orElseThrow().getLimit());
+        assertEquals(1, reopened.findAll().size());
+    }
+
+    private static void hoverBudget(JList<?> list, int index) {
+        Rectangle row = list.getCellBounds(index, index);
+        list.dispatchEvent(new MouseEvent(list, MouseEvent.MOUSE_MOVED, 0, 0,
+                row.x + 10, row.y + row.height / 2, 0, false));
+    }
+
     private static void layoutTree(Container parent) {
         parent.doLayout();
         for (Component child : parent.getComponents()) {

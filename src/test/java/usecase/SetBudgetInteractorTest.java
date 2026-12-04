@@ -1,5 +1,7 @@
 package usecase;
 
+import entity.Budget;
+import entity.Category;
 import entity.Money;
 import framework.InMemoryBudgetDataAccess;
 import org.junit.jupiter.api.BeforeEach;
@@ -128,6 +130,21 @@ class SetBudgetInteractorTest {
         run("Food", null, "100");
 
         assertNotNull(out.error);
+    }
+
+    @Test
+    void undoDoesNotOverwriteARecreatedBudget() {
+        run("Food", NOV, "200");
+        Money original = budgets.find("Food", NOV).orElseThrow().getLimit();
+        interactor.delete("Food", NOV, original);
+        assertEquals("Undo delete", out.undoLabel);
+        Money other = new Money(new BigDecimal("300"), "CAD");
+        budgets.save(new Budget(new Category("Food"), NOV, other));
+
+        interactor.undo();
+
+        assertNotNull(out.error);
+        assertEquals(other, budgets.find("Food", NOV).orElseThrow().getLimit());
     }
 
     @Test

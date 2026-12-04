@@ -34,6 +34,18 @@ public class BudgetController {
         setBudget.execute(new SetBudgetInputData(categoryName, month, parse(limitText), baseCurrency));
     }
 
+    public void editBudget(BudgetRow row, String limitText) {
+        setBudget.edit(row.categoryName(), row.month(), row.limit(), parse(limitText));
+    }
+
+    public void deleteBudget(BudgetRow row) {
+        setBudget.delete(row.categoryName(), row.month(), row.limit());
+    }
+
+    public void undoBudgetChange() {
+        setBudget.undo();
+    }
+
     public void checkBudget(YearMonth month) {
         checkBudget.execute(new CheckBudgetInputData(month, baseCurrency));
     }

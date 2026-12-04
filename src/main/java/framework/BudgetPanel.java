@@ -1,20 +1,20 @@
 package framework;
 
 import adapter.BudgetController;
+import adapter.BudgetRow;
 import adapter.BudgetViewModel;
 import usecase.port.LedgerAccessException;
 
 import javax.swing.DefaultComboBoxModel;
-import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
-import javax.swing.JList;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import java.awt.BorderLayout;
-import java.awt.Component;
+import java.awt.CardLayout;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Objects;
@@ -31,8 +31,13 @@ public class BudgetPanel extends JPanel {
     private final JComboBox<String> categoryBox;
     private final JTextField limitField = new JTextField(8);
     private final MonthPicker monthPicker = new MonthPicker("Budget month");
-    private final DefaultListModel<String> statusModel = new DefaultListModel<>();
-    private final JList<String> statusList = new JList<>(statusModel);
+    private final BudgetHistory history = new BudgetHistory(this::startEdit, this::deleteBudget);
+    private final CardLayout formLayout = new CardLayout();
+    private final JPanel forms = new JPanel(formLayout);
+    private final JLabel editBudgetLabel = LedgerStyle.label("", 14, LedgerStyle.INK);
+    private final JTextField editLimitField = new JTextField(8);
+    private final JButton undo = new JButton();
+    private BudgetRow editing;
     private final JTextArea messageArea = new JTextArea(2, 40);
     private Runnable reloadAction = this::refresh;
 
@@ -66,32 +71,30 @@ public class BudgetPanel extends JPanel {
         form.setOpaque(false);
         form.add(inputs, BorderLayout.NORTH);
         form.add(LedgerStyle.row(setButton, refreshButton), BorderLayout.CENTER);
-        JPanel top = LedgerStyle.stack(LedgerStyle.title("Monthly budgets"), LedgerStyle.card(form));
+        forms.setOpaque(false);
+        forms.add(form, "set");
+        forms.add(createEditForm(), "edit");
+        JPanel top = LedgerStyle.stack(LedgerStyle.title("Monthly budgets"), LedgerStyle.card(forms));
 
-        statusList.getAccessibleContext().setAccessibleName("Budget status for each category");
-        statusList.setCellRenderer(new LedgerStyle.RowRenderer() {
-            @Override
-            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
-                                                          boolean selected, boolean focused) {
-                super.getListCellRendererComponent(list, value, index, selected, focused);
-                String text = getText();
-                if (text.startsWith("✖ [OVER]")) {
-                    setForeground(LedgerStyle.ERROR);
-                } else if (text.startsWith("⚠ [WARNING]")) {
-                    setForeground(new java.awt.Color(126, 77, 16));
-                }
-                return this;
-            }
-        });
         messageArea.setEditable(false);
         messageArea.setLineWrap(true);
         messageArea.setWrapStyleWord(true);
         messageArea.setOpaque(false);
         messageArea.getAccessibleContext().setAccessibleName("Message");
 
+        LedgerStyle.button(undo, false);
+        undo.addActionListener(event -> {
+            controller.undoBudgetChange();
+            refreshAfterChange();
+        });
+        JPanel feedback = new JPanel(new BorderLayout(8, 0));
+        feedback.setOpaque(false);
+        feedback.add(messageArea, BorderLayout.CENTER);
+        feedback.add(LedgerStyle.row(undo), BorderLayout.LINE_END);
+
         add(top, BorderLayout.NORTH);
-        add(LedgerStyle.listCard("Budget status by category", statusList), BorderLayout.CENTER);
-        add(messageArea, BorderLayout.SOUTH);
+        add(LedgerStyle.listCard("Budget status by category", history), BorderLayout.CENTER);
+        add(feedback, BorderLayout.SOUTH);
 
         viewModel.addPropertyChangeListener(evt -> SwingUtilities.invokeLater(this::render));
         render();
@@ -109,11 +112,72 @@ public class BudgetPanel extends JPanel {
         this.reloadAction = Objects.requireNonNull(reloadAction);
     }
 
-    private void onSetBudget() {
-        YearMonth month = monthPicker.getMonth();
-        controller.setBudget((String) categoryBox.getSelectedItem(), month, limitField.getText());
+    private JPanel createEditForm() {
+        editLimitField.getAccessibleContext().setAccessibleName("Edited monthly limit");
+        editLimitField.addActionListener(event -> saveEdit());
+        JButton save = new JButton("Save changes");
+        save.addActionListener(event -> saveEdit());
+        LedgerStyle.button(save, true);
+        JButton cancel = new JButton("Cancel edit");
+        cancel.addActionListener(event -> {
+            finishEdit();
+            refresh();
+        });
+        LedgerStyle.button(cancel, false);
+        JPanel inputs = new JPanel(new BorderLayout(16, 0));
+        inputs.setOpaque(false);
+        inputs.add(editBudgetLabel, BorderLayout.LINE_START);
+        inputs.add(LedgerStyle.field("Monthly limit (" + controller.getBaseCurrency() + ")", editLimitField),
+                BorderLayout.CENTER);
+        JPanel editForm = new JPanel(new BorderLayout(0, 12));
+        editForm.setOpaque(false);
+        editForm.add(inputs, BorderLayout.NORTH);
+        editForm.add(LedgerStyle.row(save, cancel), BorderLayout.CENTER);
+        return editForm;
+    }
+
+    private void startEdit(BudgetRow row) {
+        editing = row;
+        editBudgetLabel.setText("Editing " + row.categoryName() + " · " + row.month());
+        editLimitField.setText(row.limit().getAmount().toPlainString());
+        history.setActionsEnabled(false);
+        undo.setEnabled(false);
+        formLayout.show(forms, "edit");
+        editLimitField.requestFocusInWindow();
+        editLimitField.selectAll();
+    }
+
+    private void saveEdit() {
+        controller.editBudget(editing, editLimitField.getText());
         if (!viewModel.isError()) {
-            controller.checkBudget(month);
+            finishEdit();
+            refreshAfterChange();
+        }
+    }
+
+    private void finishEdit() {
+        editing = null;
+        history.setActionsEnabled(true);
+        undo.setEnabled(true);
+        formLayout.show(forms, "set");
+    }
+
+    private void deleteBudget(BudgetRow row) {
+        controller.deleteBudget(row);
+        refreshAfterChange();
+    }
+
+    private void onSetBudget() {
+        controller.setBudget((String) categoryBox.getSelectedItem(), monthPicker.getMonth(), limitField.getText());
+        refreshAfterChange();
+    }
+
+    private void refreshAfterChange() {
+        if (!viewModel.isError()) {
+            String result = viewModel.getMessage();
+            refresh();
+            String status = viewModel.getMessage();
+            viewModel.setMessage(status.isEmpty() ? result : result + "\n" + status, false);
         }
     }
 
@@ -146,10 +210,9 @@ public class BudgetPanel extends JPanel {
     }
 
     private void render() {
-        statusModel.clear();
-        for (String line : viewModel.getLines()) {
-            statusModel.addElement(line);
-        }
+        history.setRows(viewModel.getRows());
+        undo.setText(viewModel.getUndoLabel());
+        undo.setVisible(!viewModel.getUndoLabel().isEmpty());
         messageArea.setForeground(viewModel.isError() ? LedgerStyle.ERROR : LedgerStyle.MUTED);
         String prefix = viewModel.isError() ? "Error: " : "";
         messageArea.setText(viewModel.getMessage().isEmpty() ? "" : prefix + viewModel.getMessage());
